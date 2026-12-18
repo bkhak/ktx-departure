@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KTX 출발 알림</title>
+<script>
+  (function () {
+    var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+    var root = document.documentElement;
+    function apply() { var t = root.getAttribute('data-theme'); root.classList.toggle('dark', t ? t === 'dark' : !!(mq && mq.matches)); }
+    apply();
+    if (mq && mq.addEventListener) mq.addEventListener('change', apply);
+    new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f3f4f1;
+    --card: #ffffff;
+    --ink: #17202b;
+    --sub: #5d6773;
+    --faint: #8f98a3;
+    --line: #e3e5e0;
+    --navy: #13294b;
+    --navy-2: #1f3d6b;
+    --accent: #e8641b;
+    --ok: #237a4b;
+    --warn-bg: #fff4e5;
+    --warn-ink: #8a4a00;
+    --radius: 18px;
+    --tab-h: 64px;
+    /* 안전 영역: 홈 화면 앱(시작 페이지 iframe)에서는 시작 페이지가 값을 보내 줌 */
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  html.dark {
+    color-scheme: dark;
+      --bg: #0f141a; --card: #18202a; --ink: #eef1f4; --sub: #a9b3be; --faint: #75808c;
+      --line: #27313c; --navy: #8fb3e8; --navy-2: #6b95d1; --warn-bg: #33270f; --warn-ink: #f2c27a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    font-size: 16px; line-height: 1.45; }
+  .app { max-width: 560px; margin: 0 auto; padding: calc(12px + var(--sat)) 16px calc(var(--tab-h) + 28px + var(--sab)); }
+  header.top { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 12px; }
+  header.top h1 { font-size: 20px; margin: 0; letter-spacing: -0.02em; }
+  header.top small { display: block; color: var(--faint); font-size: 12px; font-weight: 500; }
+  .icon-btn { border: 0; background: var(--card); color: var(--ink); width: 40px; height: 40px; border-radius: 12px;
+    display: grid; place-items: center; cursor: pointer; border: 1px solid var(--line); }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .demo-ribbon { background: var(--navy); color: #fff; font-size: 13px; padding: 8px 12px; border-radius: 12px; margin-bottom: 12px; }
+  html.dark .demo-ribbon { color: #0f141a; }
+
+  .card { background: var(--card); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; border: 1px solid var(--line); }
+  .card h2 { font-size: 16px; margin: 0 0 12px; letter-spacing: -0.01em; }
+  .card h3 { font-size: 14px; margin: 16px 0 8px; color: var(--sub); font-weight: 600; }
+  .muted { color: var(--sub); }
+  .faint { color: var(--faint); font-size: 13px; }
+
+  .banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; background: var(--warn-bg);
+    color: var(--warn-ink); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; font-size: 14px; }
+  .banner button { flex: none; }
+
+  /* 홈 히어로 */
+  .hero .meta { display: flex; justify-content: space-between; align-items: baseline; color: var(--sub); font-size: 14px; }
+  .dday { font-weight: 700; color: var(--navy); }
+  .hero .label { margin-top: 14px; font-size: 14px; color: var(--sub); }
+  .hero .big { font-size: 64px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; margin: 2px 0 6px;
+    font-variant-numeric: tabular-nums; color: var(--navy); }
+  .count { display: inline-block; font-size: 14px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+    background: color-mix(in srgb, var(--navy) 10%, transparent); color: var(--navy); }
+  .count.soon { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .count.now { background: var(--accent); color: #fff; }
+  .count.late { background: var(--line); color: var(--sub); }
+  .trainline { margin-top: 14px; font-size: 15px; font-weight: 600; }
+
+  .tl { position: relative; margin: 18px 0 6px; display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .tl::before { content: ""; position: absolute; left: 8px; right: 8px; top: 7px; height: 2px; background: var(--line); }
+  .tl .pt { position: relative; font-size: 13px; }
+  .tl .pt:nth-child(2) { text-align: center; }
+  .tl .pt:nth-child(3) { text-align: right; }
+  .tl .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--card); border: 3px solid var(--navy); display: inline-block; }
+  .tl .pt:nth-child(3) .dot { border-color: var(--accent); }
+  .tl b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .tl span { color: var(--sub); }
+  .tl-gap { display: flex; justify-content: space-between; font-size: 12px; color: var(--faint); margin-bottom: 8px; padding: 0 4%; }
+
+  .route { margin-top: 12px; font-size: 14px; color: var(--sub); background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+  .route b { color: var(--ink); }
+  .warn { margin-top: 10px; font-size: 14px; background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: 10px 12px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--sub); background: var(--card);
+    font-variant-numeric: tabular-nums; }
+  .chip.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+  .chip.skip { text-decoration: line-through; opacity: .6; }
+  .row-btns { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+
+  button, .btn { font: inherit; border: 0; cursor: pointer; border-radius: 12px; padding: 11px 16px; font-weight: 600; font-size: 15px;
+    background: var(--navy); color: #fff; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  html.dark button, html.dark .btn { color: #0f141a; }
+  html.dark button.ghost, html.dark .btn.ghost { color: var(--navy); }
+  html.dark button.danger { color: #ff8a7a; }
+  html.dark nav.tabbar button { color: var(--faint); }
+  html.dark nav.tabbar button.on { color: var(--navy); }
+  html.dark .seg button { color: var(--sub); }
+  html.dark .icon-btn { color: var(--ink); }
+  html.dark .stpick button { color: var(--ink); }
+  html.dark .stpick button.on, html.dark .seg button.on { color: #0f141a; }
+  button.ghost, .btn.ghost { background: transparent; color: var(--navy); border: 1px solid var(--line); }
+  button.danger { background: transparent; color: #c0392b; border: 1px solid var(--line); }
+  button.small { padding: 7px 12px; font-size: 14px; }
+  button.block { width: 100%; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  /* 폼 */
+  label.f { display: block; font-size: 13px; color: var(--sub); margin: 12px 0 6px; font-weight: 600; }
+  input[type=text], input[type=date], input[type=time], input[type=number], input[type=password], textarea, select {
+    width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 12px; padding: 11px 12px; appearance: none; -webkit-appearance: none; }
+  textarea { min-height: 120px; resize: vertical; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .inline { display: flex; gap: 8px; align-items: center; }
+  .inline input { flex: 1; }
+  .unit { color: var(--sub); font-size: 14px; flex: none; }
+  .num { width: 76px !important; flex: none !important; text-align: right; }
+
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px; margin-bottom: 14px; }
+  .seg button { background: transparent; color: var(--sub); padding: 9px 4px; font-size: 14px; border-radius: 10px; }
+  .seg button.on { background: var(--navy); color: #fff; }
+  html.dark .seg button.on { color: #0f141a; }
+
+  .stpick { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stpick button { background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: 10px 16px; }
+  .stpick button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+  html.dark .stpick button.on { color: #0f141a; }
+
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .item { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; cursor: pointer; }
+  .item .top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .item .lv { font-size: 22px; font-weight: 800; color: var(--navy); font-variant-numeric: tabular-nums; }
+  .item .sub { font-size: 13px; color: var(--sub); }
+  .item.hl { outline: 2px solid var(--accent); }
+  .item .more { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 10px; font-size: 14px; }
+  .item.past { opacity: .6; }
+  .train-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--card); cursor: pointer; font-variant-numeric: tabular-nums; }
+  .train-row b { font-size: 17px; }
+  .parsed { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--bg); }
+  .parsed .h { font-weight: 700; }
+
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
+  .kv dt { color: var(--sub); }
+  .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .keyrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin-top: 10px; }
+  .dotst { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 6px; background: var(--line); }
+  .dotst.on { background: var(--ok); }
+  .sttable { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sttable td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .sttable input { padding: 8px; width: 64px; text-align: right; }
+  .radio { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .radio:last-child { border-bottom: 0; }
+  .radio input { margin-top: 4px; }
+  .radio div small { display: block; color: var(--faint); font-size: 13px; }
+  .toggle { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
+  .empty { text-align: center; padding: 30px 10px; }
+  .empty .big { font-size: 40px; }
+
+  nav.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tab-h) + var(--sab));
+    padding-bottom: var(--sab); background: color-mix(in srgb, var(--card) 92%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: repeat(4, 1fr); z-index: 10; }
+  nav.tabbar button { background: transparent; color: var(--faint); flex-direction: column; gap: 2px; font-size: 11px; font-weight: 600; border-radius: 0; padding: 8px 0; }
+  nav.tabbar button svg { width: 24px; height: 24px; }
+  nav.tabbar button.on { color: var(--navy); }
+
+  #toast { position: fixed; left: 50%; bottom: calc(var(--tab-h) + 20px + var(--sab)); transform: translateX(-50%) translateY(20px);
+    background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; transition: .2s; pointer-events: none;
+    max-width: 90vw; z-index: 20; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .busy { position: fixed; inset: 0; background: rgba(0,0,0,.15); display: none; place-items: center; z-index: 30; }
+  .busy.show { display: grid; }
+  .spinner { width: 38px; height: 38px; border: 4px solid rgba(255,255,255,.5); border-top-color: var(--navy); border-radius: 50%; animation: sp 0.8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+  .busbox { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 9%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
+  .busbox .bn { display: inline-block; min-width: 46px; text-align: center; font-weight: 800; color: #fff; background: #1f8a4c; border-radius: 8px; padding: 1px 8px; margin-right: 6px; }
+  .busbox .row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin-top: 6px; }
+  .busbox .row > span:first-child { white-space: nowrap; }
+  .busbox .row > :last-child { text-align: right; }
+  .busbox .live { margin-top: 8px; font-size: 14px; }
+  .busbox .live b { font-size: 16px; }
+  .daytabs { display: flex; gap: 6px; margin: 8px 0; }
+  .daytabs button { flex: 1; padding: 7px 0; font-size: 13px; background: var(--bg); color: var(--sub); border: 1px solid var(--line); }
+  .daytabs button.on { background: var(--navy); color: #fff; }
+  html.dark .daytabs button.on { color: #0f141a; }
+  .ttgrid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ttgrid span { font-variant-numeric: tabular-nums; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 14px; }
+  select { font: inherit; width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>KTX 출발 알림<small id="subtitle">집 → 역, 언제 나가야 할까</small></h1>
+    <button class="icon-btn" id="reloadBtn" aria-label="새로고침">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+    </button>
+  </header>
+  <div id="demoRibbon" class="demo-ribbon" hidden>미리보기 화면입니다. 예시 데이터로 계산하며 실제 알림·API 호출은 하지 않습니다.</div>
+
+  <section id="v-home"></section>
+
+  <section id="v-add" hidden>
+    <div class="seg" id="addSeg">
+      <button data-mode="manual" class="on">직접 입력</button>
+      <button data-mode="search">열차 조회</button>
+      <button data-mode="parse">문자·캡처</button>
+    </div>
+
+    <div id="m-manual" class="card">
+      <h2 id="formTitle">여정 추가</h2>
+      <input type="hidden" id="f-id">
+      <div class="grid2">
+        <div><label class="f" for="f-date">출발일</label><input type="date" id="f-date"></div>
+        <div><label class="f" for="f-time">열차 출발 시각</label><input type="time" id="f-time"></div>
+      </div>
+      <label class="f">출발역</label>
+      <div class="stpick" id="f-station"></div>
+      <div class="grid2">
+        <div><label class="f" for="f-dest">도착역</label><input type="text" id="f-dest" placeholder="예: 부산"></div>
+        <div><label class="f" for="f-train">열차</label><input type="text" id="f-train" placeholder="예: KTX 015"></div>
+      </div>
+      <label class="f" for="f-memo">메모</label>
+      <input type="text" id="f-memo" placeholder="예: 5호차 7A">
+      <div class="toggle" id="f-busRow" style="margin-top:12px" hidden><span id="f-busLabel">선호 버스로 계산</span><input type="checkbox" id="f-bus" checked></div>
+      <div class="row-btns">
+        <button class="block" id="saveTripBtn">저장하고 출발 시각 계산</button>
+        <button class="ghost block" id="cancelEditBtn" hidden>수정 취소</button>
+      </div>
+      <p class="faint" style="margin:10px 0 0">코레일은 개인 예매 내역을 조회하는 공개 API가 없어 직접 입력하거나 문자·캡처로 읽어 옵니다.</p>
+    </div>
+
+    <div id="m-search" class="card" hidden>
+      <h2>열차 시간표 조회</h2>
+      <div class="grid2">
+        <div><label class="f" for="s-date">출발일</label><input type="date" id="s-date"></div>
+        <div><label class="f" for="s-dest">도착역</label><input type="text" id="s-dest" placeholder="예: 동대구"></div>
+      </div>
+      <label class="f">출발역</label>
+      <div class="stpick" id="s-station"></div>
+      <div class="toggle" style="margin-top:10px"><span>KTX만 보기</span><input type="checkbox" id="s-ktx" checked></div>
+      <button class="block" id="searchBtn" style="margin-top:8px">조회</button>
+      <p class="faint" style="margin:10px 0 0">국토교통부 TAGO 열차정보(시간표)입니다. 좌석·예매 여부는 알 수 없어요. 고르면 직접 입력 칸에 채워집니다.</p>
+      <div class="list" id="searchResults" style="margin-top:12px"></div>
+    </div>
+
+    <div id="m-parse" class="card" hidden>
+      <h2>예매 문자·캡처 읽기</h2>
+      <label class="f" for="p-text">예매 완료 문자나 알림 내용</label>
+      <textarea id="p-text" placeholder="코레일톡 예매 완료 알림, 문자, 메일 내용을 그대로 붙여넣으세요"></textarea>
+      <label class="f" for="p-file">또는 승차권 캡처 (Claude API 키 필요)</label>
+      <input type="file" id="p-file" accept="image/*">
+      <img id="p-thumb" alt="" style="max-width:120px;border-radius:10px;margin-top:8px" hidden>
+      <button class="block" id="parseBtn" style="margin-top:12px">읽어오기</button>
+      <div class="list" id="parseResults" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <section id="v-list" hidden></section>
+
+  <section id="v-set" hidden>
+    <div class="card">
+      <h2>집</h2>
+      <label class="f" for="set-home">집 주소</label>
+      <div class="inline"><input type="text" id="set-home" placeholder="예: 서울 양천구 목동동로 1"><button class="small" id="homeBtn">찾기</button></div>
+      <p class="faint" id="homeLabel" style="margin:8px 0 0"></p>
+      <button class="ghost small" id="compareBtn" style="margin-top:12px">집 → 역 소요시간 비교</button>
+      <div id="compareOut" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="busCard">
+      <h2>선호 버스</h2>
+      <p class="faint" style="margin:0 0 10px">지하철 대신 타는 버스를 역별로 정해 두면, 그 버스의 요일별 배차·첫막차로 출발 시각을 잡고 출발 직전 실시간 도착을 보고 ‘지금 나가세요’를 보냅니다.</p>
+      <div id="busList"></div>
+      <h3>버스 추가·변경</h3>
+      <div class="grid3">
+        <div><label class="f" for="b-station">역</label><select id="b-station"></select></div>
+        <div><label class="f" for="b-ars">정류장 번호</label><input type="text" id="b-ars" inputmode="numeric" placeholder="15259"></div>
+        <div><label class="f" for="b-route">버스 번호</label><input type="text" id="b-route" placeholder="200"></div>
+      </div>
+      <button class="ghost block" id="busFindBtn" style="margin-top:10px">노선 찾기</button>
+      <div id="busFindOut"></div>
+      <h3>버스 도착 기록 (시간표 학습)</h3>
+      <div class="grid2">
+        <div><label class="f" for="set-bus_log">기록할 날</label><select id="set-bus_log"><option value="weekend">토·일·공휴일</option><option value="all">매일</option><option value="off">끔</option></select></div>
+        <div><label class="f" for="set-bus_log_hours">시간대 (시)</label><input type="text" id="set-bus_log_hours" placeholder="06-23"></div>
+      </div>
+      <label class="f">실시간 확인 시작</label>
+      <div class="inline"><span class="unit">권장 출발</span><input type="number" class="num" id="set-live_lead_min" min="5"><span class="unit">분 전부터 1분마다</span></div>
+      <p class="faint" style="margin:8px 0 0">서울·경기 버스는 정해진 시각표가 공개되지 않아, 정류장에 곧 오는 버스를 5분마다 기록해 요일별로 ‘자주 오는 시각’을 만듭니다. 두 주 이상 같은 시각에 오면 시간표로 씁니다. 설정 저장을 눌러야 반영돼요.</p>
+    </div>
+
+    <div class="card">
+      <h2>경로 계산</h2>
+      <label class="radio"><input type="radio" name="provider" value="kakao"><div>카카오맵 대중교통<small>기본. 하루 1,000건 무료(첫 활성화 앱). 시간대는 반영하지 않아 여유 시간을 더합니다.</small></div></label>
+      <label class="radio"><input type="radio" name="provider" value="google"><div>구글 Routes API<small>‘역 도착 목표’에 맞춰 그 시각 운행표로 계산. 새벽·심야 열차에 유리.</small></div></label>
+      <label class="radio"><input type="radio" name="provider" value="manual"><div>수동<small>역별로 정해 둔 소요시간만 사용합니다.</small></div></label>
+      <h3>역별 설정</h3>
+      <table class="sttable" id="stTable"></table>
+      <h3>안전 여유</h3>
+      <div class="inline"><input type="number" class="num" id="set-safety_min" min="0"><span class="unit">분 +  소요시간의</span><input type="number" class="num" id="set-safety_pct" min="0"><span class="unit">%</span></div>
+      <div class="grid2" style="margin-top:4px">
+        <div><label class="f">권장 시각 내림 단위</label><div class="inline"><input type="number" class="num" id="set-round_min" min="1"><span class="unit">분</span></div></div>
+        <div><label class="f">마지노선 (출발 전 역 도착)</label><div class="inline"><input type="number" class="num" id="set-min_board_min" min="0"><span class="unit">분</span></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>알림</h2>
+      <label class="f" for="set-alert_offsets">출발 권장 시각 기준 (분 전, 쉼표로)</label>
+      <input type="text" id="set-alert_offsets" placeholder="30,10,0">
+      <div class="grid2">
+        <div><label class="f" for="set-eve_time">전날 안내 시각</label><input type="time" id="set-eve_time"></div>
+        <div><label class="f" for="set-first_transit">첫차 경고 기준</label><input type="time" id="set-first_transit"></div>
+      </div>
+      <label class="f">경로 재계산</label>
+      <div class="inline"><span class="unit">출발</span><input type="number" class="num" id="set-refresh_hours" min="1"><span class="unit">시간 전에 한 번</span></div>
+      <div class="toggle" style="margin-top:12px"><span>구글 캘린더에도 출발 일정 등록</span><input type="checkbox" id="set-calendar"></div>
+      <button class="block" id="saveSetBtn" style="margin-top:14px">설정 저장</button>
+    </div>
+
+    <div class="card">
+      <h2>알림 연결</h2>
+      <div class="kv" id="connKv"></div>
+      <div class="row-btns">
+        <button class="ghost small" id="testBtn">테스트 알림</button>
+        <button class="ghost small" id="trigBtn">자동 알림 켜기</button>
+      </div>
+      <p class="faint" style="margin:10px 0 0">휴대폰에 ntfy 앱을 설치하고 아래 ‘NTFY_TOPIC’과 같은 주제를 구독하면 푸시가 옵니다. 배우자도 같은 주제를 구독하면 함께 받습니다.</p>
+    </div>
+
+    <div class="card">
+      <h2>API 키</h2>
+      <p class="faint" style="margin:0">저장된 키는 화면에 다시 표시하지 않습니다. 바꿀 키만 입력하세요.</p>
+      <div id="keyRows"></div>
+      <button class="block" id="saveKeysBtn" style="margin-top:14px">키 저장</button>
+    </div>
+  </section>
+</div>
+
+<nav class="tabbar" id="tabbar">
+  <button data-tab="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>홈</button>
+  <button data-tab="add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>추가</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="3" width="14" height="15" rx="4"/><path d="M8 21l2-3M16 21l-2-3M5 11h14"/><circle cx="9" cy="14.5" r=".6"/><circle cx="15" cy="14.5" r=".6"/></svg>여정</button>
+  <button data-tab="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>설정</button>
+</nav>
+<div id="toast"></div>
+<div class="busy" id="busy"><div class="spinner"></div></div>
+
+<!--DEMO_SHIM-->
+
+<script>
+(function () {
+  'use strict';
+  var KEY_INFO = [
+    ['KAKAO_REST_KEY', '카카오 REST API 키', '주소 찾기 + 대중교통 경로'],
+    ['NTFY_TOPIC', 'ntfy 주제', '푸시 알림 받을 주제 이름'],
+    ['DATA_GO_KR_KEY', '공공데이터포털 인증키', '열차 시간표 조회 (선택)'],
+    ['ANTHROPIC_API_KEY', 'Claude API 키', '예매 문자·캡처 읽기 (선택)'],
+    ['GOOGLE_MAPS_KEY', 'Google Routes API 키', '도착 시각 기준 경로 (선택)'],
+    ['NTFY_TOKEN', 'ntfy 토큰', '비공개 주제 사용 시 (선택)']
+  ];
+  var VIEW_KEY = '<?!= viewKey ?>';
+  var S = { state: null, tab: 'home', mode: 'manual', open: {}, highlight: null, parsed: [], imgB64: null, imgMime: null,
+            formStation: null, searchStation: null };
+
+  /* ---------- 공통 ---------- */
+  function $(id) { return document.getElementById(id); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function api(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      if (window.google && google.script && google.script.run) {
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) { reject(e && e.message ? e : new Error(String(e))); })
+          .apiCall(VIEW_KEY, name, args);
+      } else if (window.__DEMO_API) {
+        try { resolve(window.__DEMO_API[name].apply(null, args)); } catch (e) { reject(e); }
+      } else reject(new Error('서버에 연결할 수 없습니다'));
+    });
+  }
+  var busyN = 0;
+  function busy(on) { busyN += on ? 1 : -1; $('busy').classList.toggle('show', busyN > 0); }
+  function run(promise, okMsg) {
+    busy(true);
+    return promise.then(function (r) { busy(false); if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg); return r; })
+      .catch(function (e) { busy(false); toast('⚠ ' + (e && e.message || e), 4200); throw e; });
+  }
+  var toastT;
+  function toast(msg, ms) { var t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(function () { t.classList.remove('show'); }, ms || 2400); }
+  function hmKST(ms) { return new Date(ms + 9 * 3600000).toISOString().slice(11, 16); }
+  function hm(stampStr) { return stampStr ? String(stampStr).slice(11, 16) : '--:--'; }
+  function dday(dateStr) {
+    var a = Date.parse(S.state.today + 'T00:00:00Z'), b = Date.parse(dateStr + 'T00:00:00Z');
+    var n = Math.round((b - a) / 86400000);
+    return n === 0 ? '오늘' : n === 1 ? '내일' : n > 0 ? 'D-' + n : (-n) + '일 전';
+  }
+  function countdown(iso) {
+    var ms = Date.parse(iso) - Date.now();
+    if (ms <= -60000) return { text: '권장 출발 시각이 지났어요', cls: 'late' };
+    if (ms < 60000) return { text: '지금 출발하세요', cls: 'now' };
+    var m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+    var text = d ? d + '일 ' + h + '시간 뒤' : h ? h + '시간 ' + mm + '분 뒤' : mm + '분 뒤';
+    return { text: text, cls: m <= 30 ? 'soon' : '' };
+  }
+  function upcoming() {
+    var now = Date.now();
+    return S.state.trips.filter(function (t) { return t.status === '예정' && Date.parse(t.depIso) > now - 30 * 60000; });
+  }
+  function provName(p) { return p === 'google' ? '구글' : p === 'kakao' ? '카카오' : p === 'bus' ? '선호 버스' : '수동'; }
+  var DAY_NAMES = { wk: '평일', sat: '토요일', sun: '일요일', hol: '공휴일' };
+  function busOf(station) { return (S.state.buses || []).filter(function (b) { return b.station === station; })[0] || null; }
+  function walkMinJs(a, b) {
+    if (!a || !b || a.lat == null || b.lat == null || isNaN(+a.lat) || isNaN(+b.lat) || a.lat === '' ) return null;
+    var R = 6371000, rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return Math.max(1, Math.ceil(2 * R * Math.asin(Math.sqrt(h)) * 1.3 / 70));
+  }
+  function gapText(d) { return !d || !d.maxGap ? '-' : (d.minGap && d.minGap !== d.maxGap ? d.minGap + '~' + d.maxGap : d.maxGap) + '분'; }
+
+  /* 선호 버스 상자 (홈 카드) */
+  function busBox(t) {
+    var b = t.bus; if (!b) return '';
+    var live = S.live && S.live.id === t.id ? S.live.data : null;
+    var h = '<div class="busbox"><div><span class="bn">' + esc(b.route) + '</span><b>' + esc(b.stop) + '</b> 승차' +
+      (b.alight ? ' → ' + esc(b.alight) : '') + '</div>' +
+      '<div class="row"><span>정류장 도착 목표</span><b>' + esc(b.boardFrom) + ' ~ ' + esc(b.boardBy) + '</b></div>' +
+      '<div class="row"><span>' + esc(b.typeName) + ' 배차</span><span>' + esc(b.gap) + (b.first ? ' · 첫차 ' + esc(b.first) + ' 막차 ' + esc(b.last) : '') + '</span></div>' +
+      '<div class="faint" style="margin-top:6px">' + (b.method === 'learned'
+        ? '도착 기록으로 배운 ' + esc(b.typeName) + ' 시간표 기준 (' + esc(b.boardFrom) + ' 버스)'
+        : '최대 배차만큼 일찍 정류장에 서 있도록 잡았어요. 출발 직전 실시간 도착으로 다시 알려 드려요.') +
+        (b.noWeekend ? ' · 서울 버스는 주말 배차가 따로 공개되지 않아 평일 값을 씁니다.' : '') + '</div>';
+    if (live) {
+      h += '<div class="live">' + (live.buses.length ? live.buses.map(function (x) {
+        return '<div>🚌 <b>' + esc(x.min) + '분</b> 뒤 (' + esc(x.at) + (x.stops != null ? ' · ' + esc(x.stops) + '정거장 전' : '') + ')</div>';
+      }).join('') : '<div>도착 예정 버스 정보가 없어요' + (live.flag ? ' (' + esc(live.flag) + ')' : '') + '</div>') +
+        (live.status === 'go' ? '<div style="margin-top:4px">→ <b>' + esc(live.leaveHM) + '</b>에 나가면 ' + esc(live.busHM) + ' 버스를 탑니다</div>'
+          : live.status === 'missed' ? '<div class="warn">맞는 버스가 이미 가까이 왔어요. 다른 경로를 확인하세요.</div>'
+          : live.status === 'late' ? '<div class="warn">지금 오는 버스는 열차 시각에 늦어요.</div>'
+          : !live.status ? '<div class="faint" style="margin-top:4px">출발 2시간 전부터 이 정보로 나갈 시각을 골라 드려요.</div>' : '') + '</div>';
+    }
+    return h + '<div class="row-btns"><button class="ghost small" data-act="live" data-id="' + esc(t.id) + '" data-st="' + esc(t.station) + '">실시간 도착</button></div></div>';
+  }
+
+  /* ---------- 탭 ---------- */
+  function setTab(tab) {
+    S.tab = tab;
+    ['home', 'add', 'list', 'set'].forEach(function (t) { $('v-' + t).hidden = t !== tab; });
+    Array.prototype.forEach.call(document.querySelectorAll('#tabbar button'), function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
+    window.scrollTo(0, 0);
+  }
+  function setMode(mode) {
+    S.mode = mode;
+    ['manual', 'search', 'parse'].forEach(function (m) { $('m-' + m).hidden = m !== mode; });
+    Array.prototype.forEach.call(document.querySelectorAll('#addSeg button'), function (b) { b.classList.toggle('on', b.dataset.mode === mode); });
+  }
+
+  /* ---------- 렌더 ---------- */
+  function render() {
+    renderHome(); renderList(); renderSettings(); renderStationPickers();
+    $('demoRibbon').hidden = !window.__DEMO_API || !!(window.google && google.script);
+  }
+
+  function banners() {
+    var st = S.state, out = '';
+    if (st.settings.provider !== 'manual' && !st.settings.home_lat) out += '<div class="banner"><span>집 주소를 먼저 설정하세요.</span><button class="small" data-go="set">설정</button></div>';
+    if (!st.keys.NTFY_TOPIC) out += '<div class="banner"><span>푸시 받을 ntfy 주제가 없어요.</span><button class="small" data-go="set">설정</button></div>';
+    else if (!st.triggers) out += '<div class="banner"><span>자동 알림이 꺼져 있어요.</span><button class="small" data-act="trig">켜기</button></div>';
+    return out;
+  }
+
+  function scheduleChips(t) {
+    return '<div class="chips">' + t.schedule.map(function (s) {
+      var cls = s.state === 'skip' ? 'skip' : (s.state && s.state !== 'fail') ? 'done' : '';
+      var mark = cls === 'done' ? '✓ ' : s.state === 'fail' ? '! ' : '';
+      return '<span class="chip ' + cls + '">' + mark + esc(s.label) + ' ' + esc(s.at) + '</span>';
+    }).join('') + '</div>';
+  }
+
+  function heroCard(t) {
+    var cd = countdown(t.leaveIso);
+    var arriveEst = Date.parse(t.leaveIso) + (t.travelMin || 0) * 60000;
+    var html = '<div class="card hero">' +
+      '<div class="meta"><span>' + esc(t.dateLabel) + '</span><span class="dday">' + esc(dday(t.date)) + '</span></div>' +
+      '<div class="label">집에서 출발</div>' +
+      '<div class="big">' + esc(hm(t.leaveAt)) + '</div>' +
+      '<span class="count ' + cd.cls + '" data-cd="' + esc(t.leaveIso) + '">' + esc(cd.text) + '</span>' +
+      '<div class="trainline">' + esc((t.train ? t.train + ' · ' : '') + t.station + '역 ' + t.time + (t.dest ? ' → ' + t.dest : '')) + '</div>' +
+      '<div class="tl">' +
+        '<div class="pt"><i class="dot"></i><b>' + esc(hm(t.leaveAt)) + '</b><span>집 출발</span></div>' +
+        '<div class="pt"><i class="dot"></i><b>' + esc(hmKST(arriveEst)) + '</b><span>역 도착 예상</span></div>' +
+        '<div class="pt"><i class="dot"></i><b>' + esc(t.time) + '</b><span>열차 출발</span></div>' +
+      '</div>' +
+      '<div class="tl-gap"><span>이동 ' + esc(t.travelMin) + '분</span><span>여유 ' + esc(Math.round((Date.parse(t.depIso) - arriveEst) / 60000)) + '분</span></div>' +
+      '<div class="route"><b>' + esc(provName(t.provider)) + ' 경로</b> · ' + esc(t.routeSummary || '-') +
+        '<div class="faint" style="margin-top:6px">역 도착 목표 ' + esc(hm(t.arriveBy)) + ' (승강장까지 ' + esc(t.bufferMin) + '분) · 안전 여유 ' + esc(t.safetyMin) + '분 · 마지노선 ' + esc(hm(t.latestAt)) + '</div></div>' +
+      busBox(t) +
+      (t.early ? '<div class="warn">⚠ 첫차 전일 수 있어요. 대중교통이 다니지 않으면 택시·자가용을 고려하세요.</div>' : '') +
+      (t.note ? '<div class="warn">' + esc(t.note) + '</div>' : '') +
+      scheduleChips(t) +
+      '<div class="row-btns">' +
+        '<button class="ghost small" data-act="recalc" data-id="' + esc(t.id) + '">경로 다시 계산</button>' +
+        (t.mapLink ? '<a class="btn ghost small" style="padding:7px 12px;font-size:14px" target="_blank" rel="noopener" href="' + esc(t.mapLink) + '">카카오맵 경로</a>' : '') +
+      '</div>' +
+      '<div class="faint" style="margin-top:10px">' + esc(t.calcAt ? '계산 ' + t.calcAt.slice(5) : '') + '</div>' +
+    '</div>';
+    return html;
+  }
+
+  function renderHome() {
+    var ups = upcoming();
+    var html = banners();
+    if (!ups.length) {
+      html += '<div class="card empty"><div class="big">🚆</div><p>예정된 KTX 여정이 없어요.</p><button data-go="add">여정 추가</button></div>';
+    } else {
+      html += heroCard(ups[0]);
+      if (ups.length > 1) {
+        html += '<div class="card"><h2>다음 여정</h2><div class="list">' + ups.slice(1, 4).map(itemHtml).join('') + '</div></div>';
+      }
+    }
+    $('v-home').innerHTML = html;
+  }
+
+  function itemHtml(t) {
+    var open = S.open[t.id];
+    var past = !(t.status === '예정' && Date.parse(t.depIso) > Date.now() - 30 * 60000);
+    var h = '<div class="item' + (S.highlight === t.id ? ' hl' : '') + (past ? ' past' : '') + '" data-open="' + esc(t.id) + '">' +
+      '<div class="top"><div><div class="sub">' + esc(t.dateLabel) + ' · ' + esc(dday(t.date)) + (past ? ' · ' + esc(t.status) : '') + '</div>' +
+      '<div><b>' + esc((t.train ? t.train + ' ' : '') + t.station + '역 ' + t.time) + '</b>' + esc(t.dest ? ' → ' + t.dest : '') + '</div>' +
+      (t.bus ? '<div class="sub">🚌 ' + esc(t.bus.route) + '번 · ' + esc(t.bus.stop) + '</div>' : '') + '</div>' +
+      '<div style="text-align:right"><div class="sub">출발</div><div class="lv">' + esc(hm(t.leaveAt)) + '</div></div></div>';
+    if (open) {
+      h += '<div class="more"><dl class="kv">' +
+        '<dt>소요</dt><dd>' + esc(t.travelMin) + '분 (' + esc(provName(t.provider)) + ')</dd>' +
+        '<dt>역 도착 목표</dt><dd>' + esc(hm(t.arriveBy)) + '</dd>' +
+        '<dt>마지노선</dt><dd>' + esc(hm(t.latestAt)) + '</dd>' +
+        (t.memo ? '<dt>메모</dt><dd>' + esc(t.memo) + '</dd>' : '') +
+        (t.routeSummary ? '<dt>경로</dt><dd>' + esc(t.routeSummary) + '</dd>' : '') +
+        '</dl>' + (t.early && !past ? '<div class="warn">⚠ 첫차 전일 수 있어요. 택시·자가용도 고려하세요.</div>' : '') +
+        (t.note ? '<div class="warn">' + esc(t.note) + '</div>' : '') +
+        (past ? '' : scheduleChips(t)) +
+        '<div class="row-btns">' +
+          (past ? '' : '<button class="ghost small" data-act="recalc" data-id="' + esc(t.id) + '">다시 계산</button><button class="ghost small" data-act="edit" data-id="' + esc(t.id) + '">수정</button>') +
+          '<button class="danger small" data-act="del" data-id="' + esc(t.id) + '">삭제</button>' +
+        '</div></div>';
+    }
+    return h + '</div>';
+  }
+
+  function renderList() {
+    var ups = upcoming();
+    var ids = ups.map(function (t) { return t.id; });
+    var past = S.state.trips.filter(function (t) { return ids.indexOf(t.id) < 0; }).reverse();
+    var html = '<div class="card"><h2>예정 여정 ' + ups.length + '</h2>' +
+      (ups.length ? '<div class="list">' + ups.map(itemHtml).join('') + '</div>' : '<p class="muted" style="margin:0">없음</p>') + '</div>';
+    if (past.length) html += '<div class="card"><h2>지난 여정</h2><div class="list">' + past.slice(0, 20).map(itemHtml).join('') + '</div></div>';
+    $('v-list').innerHTML = html;
+  }
+
+  function renderStationPickers() {
+    var names = S.state.stations.map(function (s) { return s.name; });
+    if (!S.formStation || names.indexOf(S.formStation) < 0) S.formStation = names[0];
+    if (!S.searchStation || names.indexOf(S.searchStation) < 0) S.searchStation = names[0];
+    $('f-station').innerHTML = names.map(function (n) { return '<button type="button" data-fst="' + esc(n) + '" class="' + (n === S.formStation ? 'on' : '') + '">' + esc(n) + '역</button>'; }).join('');
+    $('s-station').innerHTML = names.map(function (n) { return '<button type="button" data-sst="' + esc(n) + '" class="' + (n === S.searchStation ? 'on' : '') + '">' + esc(n) + '역</button>'; }).join('');
+    var bp = busOf(S.formStation);
+    $('f-busRow').hidden = !(bp && bp.on);
+    if (bp) $('f-busLabel').textContent = '선호 버스로 계산 (' + bp.route + '번 · ' + bp.stopName + ')';
+  }
+
+  function renderSettings() {
+    var st = S.state, s = st.settings;
+    $('set-home').value = s.home_address || '';
+    $('homeLabel').textContent = s.home_lat ? '확인된 위치: ' + (s.home_label || '') + ' (' + Number(s.home_lat).toFixed(5) + ', ' + Number(s.home_lng).toFixed(5) + ')' : '아직 설정되지 않았어요.';
+    Array.prototype.forEach.call(document.querySelectorAll('input[name=provider]'), function (r) { r.checked = r.value === (s.provider || 'kakao'); });
+    ['safety_min', 'safety_pct', 'round_min', 'min_board_min', 'alert_offsets', 'eve_time', 'first_transit', 'refresh_hours'].forEach(function (k) { $('set-' + k).value = s[k] || ''; });
+    $('set-calendar').checked = String(s.calendar).toUpperCase() === 'Y';
+    ['bus_log', 'bus_log_hours', 'live_lead_min'].forEach(function (k) { $('set-' + k).value = s[k] || ''; });
+    var keepSt = $('b-station').value;
+    $('b-station').innerHTML = st.stations.map(function (x) { return '<option value="' + esc(x.name) + '">' + esc(x.name) + '역</option>'; }).join('');
+    if (keepSt) $('b-station').value = keepSt; else if (st.stations.some(function (x) { return x.name === '광명'; })) $('b-station').value = '광명';
+    renderBusList();
+    $('stTable').innerHTML = '<tr><td class="faint">역</td><td class="faint">승강장 여유</td><td class="faint">수동 소요</td><td class="faint">최근</td></tr>' +
+      st.stations.map(function (x) {
+        return '<tr data-st="' + esc(x.name) + '"><td><b>' + esc(x.name) + '역</b></td>' +
+          '<td><input type="number" min="0" data-k="bufferMin" value="' + esc(x.bufferMin) + '"> 분</td>' +
+          '<td><input type="number" min="1" data-k="manualMin" value="' + esc(x.manualMin) + '"> 분</td>' +
+          '<td class="faint">' + (x.recentMin != null ? esc(x.recentMin) + '분' : '-') + '</td></tr>';
+      }).join('');
+    $('connKv').innerHTML =
+      '<dt>ntfy 주제</dt><dd><span class="dotst ' + (st.keys.NTFY_TOPIC ? 'on' : '') + '"></span>' + (st.keys.NTFY_TOPIC ? '설정됨' : '없음') + '</dd>' +
+      '<dt>자동 알림</dt><dd><span class="dotst ' + (st.triggers ? 'on' : '') + '"></span>' + (st.triggers ? '켜짐 (5분 간격)' : '꺼짐') + '</dd>' +
+      '<dt>서버</dt><dd>' + esc(s.ntfy_server || 'https://ntfy.sh') + '</dd>';
+    $('trigBtn').textContent = st.triggers ? '자동 알림 다시 설치' : '자동 알림 켜기';
+    $('keyRows').innerHTML = KEY_INFO.map(function (k) {
+      return '<label class="f" for="key-' + k[0] + '"><span class="dotst ' + (st.keys[k[0]] ? 'on' : '') + '"></span>' + esc(k[1]) + ' <span class="faint">· ' + esc(k[2]) + '</span></label>' +
+        '<input type="' + (k[0] === 'NTFY_TOPIC' ? 'text' : 'password') + '" id="key-' + k[0] + '" autocomplete="off" placeholder="' + (st.keys[k[0]] ? '저장됨 — 바꿀 때만 입력' : k[0]) + '">';
+    }).join('');
+  }
+
+  function renderBusList() {
+    var list = S.state.buses || [];
+    if (!list.length) { $('busList').innerHTML = '<p class="muted" style="margin:0">아직 없어요. 아래에서 정류장 번호와 버스 번호로 찾아 추가하세요.</p>'; return; }
+    $('busList').innerHTML = list.map(function (b) {
+      var tt = S.tt && S.tt.station === b.station ? S.tt : { type: 'sat' };
+      var day = b.info ? b.info[tt.type] : null;
+      var learned = b.learned ? b.learned[tt.type] || [] : [];
+      return '<div class="busbox" style="margin-top:0;margin-bottom:12px">' +
+        '<div class="top" style="display:flex;justify-content:space-between;align-items:center"><div><span class="bn">' + esc(b.route) + '</span><b>' + esc(b.station) + '역</b> 갈 때</div>' +
+        '<label style="font-size:13px"><input type="checkbox" data-buson="' + esc(b.station) + '"' + (b.on ? ' checked' : '') + '> 사용</label></div>' +
+        '<div class="row"><span>승차</span><span>' + esc(b.stopName) + ' (' + esc(b.arsId) + ')</span></div>' +
+        '<div class="row"><span>하차</span><span>' + esc(b.alightName || '-') + (b.stops != null ? ' · ' + esc(b.stops) + '정거장' : '') + '</span></div>' +
+        '<div class="grid4" style="margin-top:8px" data-busmin="' + esc(b.station) + '">' +
+          '<div><label class="f">집→정류장</label><input type="number" min="0" data-k="walkMin" value="' + esc(b.walkMin) + '"></div>' +
+          '<div><label class="f">승차</label><input type="number" min="1" data-k="rideMin" value="' + esc(b.rideMin) + '"></div>' +
+          '<div><label class="f">하차→역</label><input type="number" min="0" data-k="afterMin" value="' + esc(b.afterMin) + '"></div>' +
+          '<div><label class="f">여유</label><input type="number" min="0" data-k="safetyMin" value="' + esc(b.safetyMin) + '"></div>' +
+        '</div><p class="faint" style="margin:4px 0 0">단위 분. 승차 시간은 정거장 수×2분으로 넣어 두었으니 한 번 타 보고 고쳐 주세요.</p>' +
+        '<div class="daytabs">' + ['wk', 'sat', 'sun', 'hol'].map(function (k) { return '<button data-ttst="' + esc(b.station) + '" data-tt="' + k + '" class="' + (tt.type === k ? 'on' : '') + '">' + DAY_NAMES[k] + '</button>'; }).join('') + '</div>' +
+        (day ? '<div class="row"><span>배차</span><b>' + esc(gapText(day)) + '</b></div><div class="row"><span>첫·막차</span><b>' + esc(day.first || '-') + '~' + esc(day.last || '-') + '</b></div><div class="faint">첫·막차는 ' + esc((b.dir === 'down' ? b.info.turn : b.info.start) || '기점') + ' 출발 기준</div>'
+             : '<p class="faint">운행 정보를 아직 받지 못했어요 (공공데이터포털 활용신청 확인).</p>') +
+        (b.info && b.info.noWeekend ? '<p class="faint" style="margin:4px 0 0">서울 버스 API는 요일별 배차를 주지 않아 같은 값입니다.</p>' : '') +
+        '<div class="faint" style="margin-top:8px">이 정류장 ' + DAY_NAMES[tt.type] + ' 자주 오는 시각 (기록 ' + esc(b.learned ? b.learned.count : 0) + '건)</div>' +
+        (learned.length ? '<div class="ttgrid">' + learned.map(function (x) { return '<span title="' + esc(x.days) + '일 관측">' + esc(x.hm) + '</span>'; }).join('') + '</div>'
+                        : '<p class="faint" style="margin:4px 0 0">아직 없음. 두 주 이상 기록되면 나타나요.</p>') +
+        '<div class="row-btns"><button class="small" data-bussave="' + esc(b.station) + '">시간 저장</button><button class="ghost small" data-act="live" data-st="' + esc(b.station) + '">실시간 도착</button>' +
+        '<button class="danger small" data-busdel="' + esc(b.station) + '">삭제</button></div>' +
+        (S.live && !S.live.id && S.live.st === b.station ? '<div class="live">' + liveLines(S.live.data) + '</div>' : '') +
+      '</div>';
+    }).join('');
+  }
+  function liveLines(live) {
+    return live.buses.length ? live.buses.map(function (x) { return '<div>🚌 <b>' + esc(x.min) + '분</b> 뒤 (' + esc(x.at) + (x.stops != null ? ' · ' + esc(x.stops) + '정거장 전' : '') + ')</div>'; }).join('')
+      : '<div>도착 예정 버스 정보가 없어요' + (live.flag ? ' (' + esc(live.flag) + ')' : '') + '</div>';
+  }
+
+  /* 노선 찾기 결과 */
+  function renderFind() {
+    var c = S.find && S.find.list[S.find.sel];
+    if (!c) { $('busFindOut').innerHTML = ''; return; }
+    var home = S.state.settings.home_lat ? { lat: +S.state.settings.home_lat, lng: +S.state.settings.home_lng } : null;
+    var st = S.state.stations.filter(function (x) { return x.name === S.find.station; })[0];
+    var board = S.find.board != null ? S.find.board : c.boardSeq;
+    var bstop = c.stops.filter(function (x) { return x.seq === board; })[0];
+    var after = c.stops.filter(function (x) { return board != null && x.seq > board; });
+    var best = null;
+    after.forEach(function (x) { var w = walkMinJs(st, x); if (w != null && (!best || w < best.w)) best = { seq: x.seq, w: w }; });
+    var alight = S.find.alight != null ? S.find.alight : best ? best.seq : null;
+    var astop = after.filter(function (x) { return x.seq === alight; })[0];
+    S.find.cur = { board: bstop, alight: astop };
+    var h = '<div class="busbox">';
+    if (S.find.list.length > 1) h += '<label class="f">노선</label><select data-findsel>' + S.find.list.map(function (x, i) {
+      return '<option value="' + i + '"' + (i === S.find.sel ? ' selected' : '') + '>' + esc(x.route + ' · ' + (x.region || '') + ' ' + (x.routeType || '') + (x.boardSeq == null ? ' (정류장 번호 없음)' : '')) + '</option>'; }).join('') + '</select>';
+    else h += '<div><span class="bn">' + esc(c.route) + '</span>' + esc((c.region || '') + ' ' + (c.routeType || '')) + '</div>';
+    h += '<label class="f">승차 정류장</label><select data-findboard>' + (board == null ? '<option value="">고르세요</option>' : '') + c.stops.map(function (x) {
+      return '<option value="' + x.seq + '"' + (x.seq === board ? ' selected' : '') + '>' + x.seq + '. ' + esc(x.name) + (x.no ? ' (' + esc(x.no) + ')' : '') + '</option>'; }).join('') + '</select>';
+    if (board != null) h += '<label class="f">하차 정류장 (역과 가까운 곳 자동 선택)</label><select data-findalight>' + after.map(function (x) {
+      var w = walkMinJs(st, x);
+      return '<option value="' + x.seq + '"' + (x.seq === alight ? ' selected' : '') + '>' + x.seq + '. ' + esc(x.name) + (w != null ? ' · 역까지 걸어서 ' + w + '분' : '') + '</option>'; }).join('') + '</select>';
+    if (bstop && astop) {
+      var walk = walkMinJs(home, bstop), aw = walkMinJs(st, astop);
+      h += '<div class="row"><span>집→정류장</span><span>' + (walk != null ? walk + '분 (직선거리 추정)' : '집 주소 설정 필요') + '</span></div>' +
+        '<div class="row"><span>승차</span><span>' + (astop.seq - bstop.seq) + '정거장 · 약 ' + ((astop.seq - bstop.seq) * 2) + '분</span></div>' +
+        '<div class="row"><span>하차→' + esc(S.find.station) + '역</span><span>' + (aw != null ? aw + '분' : '-') + '</span></div>' +
+        '<button class="block" id="busSaveNew" style="margin-top:10px">' + esc(S.find.station) + '역 선호 버스로 저장</button>';
+    }
+    $('busFindOut').innerHTML = h + '</div>';
+  }
+
+  function tick() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-cd]'), function (el) {
+      var cd = countdown(el.getAttribute('data-cd'));
+      el.textContent = cd.text; el.className = 'count ' + cd.cls;
+    });
+  }
+
+  /* ---------- 동작 ---------- */
+  function load(msg) {
+    return run(api('apiGetState'), msg).then(function (st) { S.state = st; render(); });
+  }
+  function applyState(st) { S.state = st; render(); }
+
+  function fillForm(t) {
+    $('f-id').value = t.id || '';
+    $('f-date').value = t.date || S.state.today;
+    $('f-time').value = t.time || '';
+    $('f-dest').value = t.dest || '';
+    $('f-train').value = t.train || '';
+    $('f-memo').value = t.memo || t.seat || '';
+    if (t.station) S.formStation = t.station;
+    $('f-bus').checked = t.id ? t.mode === 'bus' : true;
+    $('formTitle').textContent = t.id ? '여정 수정' : '여정 추가';
+    $('cancelEditBtn').hidden = !t.id;
+    renderStationPickers();
+  }
+
+  function saveTrip() {
+    var t = { id: $('f-id').value, date: $('f-date').value, time: $('f-time').value, station: S.formStation,
+              dest: $('f-dest').value, train: $('f-train').value, memo: $('f-memo').value, source: S.source || '직접' };
+    var bp = busOf(S.formStation);
+    t.mode = bp && bp.on && $('f-bus').checked ? 'bus' : '';
+    if (!t.date || !t.time) { toast('출발일과 열차 출발 시각을 넣어 주세요'); return; }
+    run(api('apiSaveTrip', t)).then(function (r) {
+      applyState(r.state);
+      var saved = r.state.trips.filter(function (x) { return x.id === r.id; })[0];
+      S.highlight = r.id; S.open = {}; S.open[r.id] = true; S.source = null;
+      fillForm({});
+      renderList();
+      setTab('list');
+      if (saved) toast(saved.dateLabel + ' ' + hm(saved.leaveAt) + '에 집에서 출발하세요', 3800);
+    }).catch(function () {});
+  }
+
+  function searchTrains() {
+    var date = $('s-date').value, dest = $('s-dest').value.trim();
+    if (!date || !dest) { toast('출발일과 도착역을 넣어 주세요'); return; }
+    run(api('apiSearchTrains', date, S.searchStation, dest)).then(function (list) {
+      var ktx = $('s-ktx').checked;
+      var nowHM = date === S.state.today ? hmKST(Date.now()) : '';
+      var rows = list.filter(function (x) { return (!ktx || /KTX/i.test(x.grade)) && (!nowHM || x.depTime > nowHM); });
+      $('searchResults').innerHTML = rows.length ? rows.map(function (x, i) {
+        return '<div class="train-row" data-pick="' + i + '"><b>' + esc(x.depTime) + '</b><div>' + esc(x.train) + '<div class="faint">' + esc(x.depName) + ' → ' + esc(x.arrName) + ' ' + esc(x.arrTime) + '</div></div>' +
+          '<span class="faint">' + (x.fare ? esc(Number(x.fare).toLocaleString('ko-KR')) + '원' : '') + '</span></div>';
+      }).join('') : '<p class="muted">해당 열차가 없어요.</p>';
+      S.searchRows = rows; S.searchDate = date; S.searchDest = dest;
+    }).catch(function () {});
+  }
+
+  function readFileB64(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var max = 1600, w = img.naturalWidth, h = img.naturalHeight, sc = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        var data = c.toDataURL('image/jpeg', 0.85);
+        URL.revokeObjectURL(url);
+        resolve(data.split(',')[1]);
+      };
+      img.onerror = function () { reject(new Error('이미지를 읽지 못했어요')); };
+      img.src = url;
+    });
+  }
+
+  function parseTicket() {
+    var text = $('p-text').value.trim();
+    if (!text && !S.imgB64) { toast('문자 내용을 붙여넣거나 캡처를 고르세요'); return; }
+    run(api('apiParseTicket', text, S.imgB64, S.imgMime)).then(function (r) {
+      S.parsed = r.trips || [];
+      var names = S.state.stations.map(function (s) { return s.name; });
+      $('parseResults').innerHTML = S.parsed.length ? S.parsed.map(function (x, i) {
+        var ok = names.indexOf(x.station) >= 0;
+        return '<div class="parsed"><div class="h">' + esc(x.date) + ' ' + esc(x.time) + ' · ' + esc(x.train || '열차') + '</div>' +
+          '<div class="muted">' + esc(x.station) + ' → ' + esc(x.dest || '?') + (x.arrTime ? ' (' + esc(x.arrTime) + ' 도착)' : '') + (x.seat ? ' · ' + esc(x.seat) : '') + '</div>' +
+          (ok ? '<div class="row-btns"><button class="small" data-psave="' + i + '">이대로 저장</button><button class="ghost small" data-pedit="' + i + '">고쳐서 저장</button></div>'
+              : '<div class="warn">' + esc(x.station) + '역 출발이라 집 출발 알림 대상이 아니에요 (돌아오는 편 등).</div>') +
+          '</div>';
+      }).join('') + '<p class="faint">' + (r.via === 'claude' ? 'Claude가 읽었어요.' : '규칙으로 읽었어요. 틀린 곳은 ‘고쳐서 저장’하세요.') + '</p>'
+        : '<p class="muted">승차권 정보를 찾지 못했어요. 날짜·시각·역이 들어 있는지 확인하세요.</p>';
+    }).catch(function () {});
+  }
+
+  function collectSettings() {
+    var p = {};
+    ['safety_min', 'safety_pct', 'round_min', 'min_board_min', 'alert_offsets', 'eve_time', 'first_transit', 'refresh_hours', 'bus_log', 'bus_log_hours', 'live_lead_min'].forEach(function (k) { p[k] = $('set-' + k).value.trim(); });
+    var prov = document.querySelector('input[name=provider]:checked'); if (prov) p.provider = prov.value;
+    p.calendar = $('set-calendar').checked ? 'Y' : 'N';
+    var stp = Array.prototype.map.call(document.querySelectorAll('#stTable tr[data-st]'), function (tr) {
+      return { name: tr.dataset.st, bufferMin: tr.querySelector('[data-k=bufferMin]').value, manualMin: tr.querySelector('[data-k=manualMin]').value };
+    });
+    return [p, stp];
+  }
+
+  /* ---------- 이벤트 ---------- */
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('button, [data-open], [data-pick]');
+    if (!el) return;
+    var d = el.dataset;
+    if (d.tab) { setTab(d.tab); return; }
+    if (d.go) { setTab(d.go); return; }
+    if (d.mode) { setMode(d.mode); return; }
+    if (d.fst) { S.formStation = d.fst; renderStationPickers(); return; }
+    if (d.sst) { S.searchStation = d.sst; renderStationPickers(); return; }
+    if (d.act === 'recalc') { e.stopPropagation(); run(api('apiRecalc', d.id), '다시 계산했어요').then(applyState).catch(function () {}); return; }
+    if (d.act === 'del') {
+      if (el.dataset.armed) { run(api('apiDeleteTrip', d.id), '삭제했어요').then(applyState).catch(function () {}); return; }
+      el.dataset.armed = '1'; el.textContent = '한 번 더 누르면 삭제';
+      setTimeout(function () { if (el.isConnected) { delete el.dataset.armed; el.textContent = '삭제'; } }, 3000);
+      return;
+    }
+    if (d.act === 'edit') {
+      e.stopPropagation();
+      var t = S.state.trips.filter(function (x) { return x.id === d.id; })[0];
+      if (t) { fillForm(t); setMode('manual'); setTab('add'); }
+      return;
+    }
+    if (d.act === 'live') {
+      e.stopPropagation();
+      run(api('apiBusLive', d.st, d.id || '')).then(function (r) {
+        S.live = { id: d.id || '', st: d.st, data: r };
+        if (d.id) renderHome(); else renderBusList();
+      }).catch(function () {});
+      return;
+    }
+    if (d.tt) { S.tt = { station: d.ttst, type: d.tt }; renderBusList(); return; }
+    if (d.busdel) {
+      if (el.dataset.armed) { run(api('apiBusDelete', d.busdel), '삭제했어요').then(applyState).catch(function () {}); return; }
+      el.dataset.armed = '1'; el.textContent = '한 번 더'; setTimeout(function () { if (el.isConnected) { delete el.dataset.armed; el.textContent = '삭제'; } }, 3000);
+      return;
+    }
+    if (d.bussave) {
+      var box = document.querySelector('[data-busmin="' + d.bussave + '"]'), pp = { station: d.bussave };
+      Array.prototype.forEach.call(box.querySelectorAll('input'), function (i) { pp[i.dataset.k] = i.value; });
+      run(api('apiBusSave', pp), '저장하고 버스 여정을 다시 계산했어요').then(applyState).catch(function () {});
+      return;
+    }
+    if (el.id === 'busSaveNew') {
+      var c = S.find.list[S.find.sel], cur = S.find.cur;
+      var stx = S.state.stations.filter(function (x) { return x.name === S.find.station; })[0];
+      var home = S.state.settings.home_lat ? { lat: +S.state.settings.home_lat, lng: +S.state.settings.home_lng } : null;
+      run(api('apiBusSave', { station: S.find.station, src: c.src, route: c.route, routeId: c.routeId, arsId: cur.board.no || S.find.ars,
+        stationId: cur.board.id, staOrder: cur.board.seq, stopName: cur.board.name, turnSeq: c.turnSeq,
+        alightOrder: cur.alight.seq, alightName: cur.alight.name, walkMin: walkMinJs(home, cur.board), rideMin: (cur.alight.seq - cur.board.seq) * 2,
+        afterMin: walkMinJs(stx, cur.alight), safetyMin: 10, on: true }), '선호 버스를 저장했어요').then(function (st) {
+        S.find = null; renderFind(); applyState(st);
+      }).catch(function () {});
+      return;
+    }
+    if (d.act === 'trig') { run(api('apiInstallTriggers'), '자동 알림을 켰어요').then(applyState).catch(function () {}); return; }
+    if (d.pick != null) {
+      var x = S.searchRows[+d.pick];
+      S.source = '조회';
+      fillForm({ date: S.searchDate, time: x.depTime, station: S.searchStation, dest: S.searchDest, train: x.train });
+      setMode('manual'); toast('확인 후 저장하세요');
+      return;
+    }
+    if (d.psave != null || d.pedit != null) {
+      var p = S.parsed[+(d.psave != null ? d.psave : d.pedit)];
+      S.source = '문자';
+      fillForm({ date: p.date, time: p.time, station: p.station, dest: p.dest, train: p.train, seat: p.seat });
+      if (d.psave != null) saveTrip(); else setMode('manual');
+      return;
+    }
+    if (d.open) {
+      if (e.target.closest('a')) return;
+      S.open[d.open] = !S.open[d.open]; S.highlight = null;
+      if (S.tab === 'home') renderHome(); else renderList();
+    }
+  });
+
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (el.matches('[data-findsel]')) { S.find.sel = +el.value; S.find.board = null; S.find.alight = null; renderFind(); }
+    else if (el.matches('[data-findboard]')) { S.find.board = el.value === '' ? null : +el.value; S.find.alight = null; renderFind(); }
+    else if (el.matches('[data-findalight]')) { S.find.alight = +el.value; renderFind(); }
+    else if (el.matches('[data-buson]')) { run(api('apiBusSave', { station: el.dataset.buson, on: el.checked }), el.checked ? '사용해요' : '쓰지 않아요').then(applyState).catch(function () {}); }
+    else if (el.id === 'f-bus') { /* 저장할 때 반영 */ }
+  });
+  $('busFindBtn').onclick = function () {
+    var ars = $('b-ars').value.trim(), route = $('b-route').value.trim(), station = $('b-station').value;
+    if (!route) { toast('버스 번호를 넣어 주세요'); return; }
+    run(api('apiBusFind', ars, route)).then(function (list) {
+      S.find = { list: list, sel: 0, station: station, ars: ars, board: null, alight: null };
+      renderFind();
+    }).catch(function () {});
+  };
+  $('reloadBtn').onclick = function () { load('새로 불러왔어요').catch(function () {}); };
+  $('saveTripBtn').onclick = saveTrip;
+  $('cancelEditBtn').onclick = function () { fillForm({}); };
+  $('searchBtn').onclick = searchTrains;
+  $('parseBtn').onclick = parseTicket;
+  $('p-file').onchange = function () {
+    var f = this.files && this.files[0];
+    if (!f) { S.imgB64 = null; $('p-thumb').hidden = true; return; }
+    readFileB64(f).then(function (b64) {
+      S.imgB64 = b64; S.imgMime = 'image/jpeg';
+      $('p-thumb').src = 'data:image/jpeg;base64,' + b64; $('p-thumb').hidden = false;
+    }).catch(function (e) { toast(e.message); });
+  };
+  $('homeBtn').onclick = function () {
+    var a = $('set-home').value.trim();
+    if (!a) { toast('주소를 입력하세요'); return; }
+    run(api('apiSetHome', a), '집 위치를 저장했어요').then(applyState).catch(function () {});
+  };
+  $('compareBtn').onclick = function () {
+    run(api('apiCompareStations')).then(function (rows) {
+      $('compareOut').innerHTML = '<div class="list">' + rows.map(function (r) {
+        return '<div class="item" style="cursor:default"><div class="top"><b>' + esc(r.name) + '역</b><span class="lv" style="font-size:18px">' +
+          (r.error ? '-' : esc(r.travelMin) + '분') + '</span></div><div class="sub">' + esc(r.error || r.summary) + '</div></div>';
+      }).join('') + '</div>';
+      load().catch(function () {});
+    }).catch(function () {});
+  };
+  $('saveSetBtn').onclick = function () {
+    var c = collectSettings();
+    run(api('apiSaveSettings', c[0], c[1]), '설정을 저장했어요 (기존 여정은 ‘다시 계산’ 시 반영)').then(applyState).catch(function () {});
+  };
+  $('testBtn').onclick = function () { run(api('apiTestNotify'), function (m) { return m; }).catch(function () {}); };
+  $('trigBtn').onclick = function () { run(api('apiInstallTriggers'), '자동 알림을 켰어요').then(applyState).catch(function () {}); };
+  $('saveKeysBtn').onclick = function () {
+    var obj = {};
+    KEY_INFO.forEach(function (k) { var v = $('key-' + k[0]).value.trim(); if (v) obj[k[0]] = v; });
+    if (!Object.keys(obj).length) { toast('바꿀 키를 입력하세요'); return; }
+    run(api('apiSaveKeys', obj), '키를 저장했어요').then(applyState).catch(function () {});
+  };
+
+  /* 홈 화면 앱(GitHub 시작 페이지) 안전 영역: 주소의 sat·sab 값, 또는 시작 페이지가 보내 주는 값 */
+  function setInsets(top, bottom) {
+    var r = document.documentElement.style;
+    if (top > 0) r.setProperty('--sat', Math.min(Math.round(top), 64) + 'px');
+    if (bottom > 0) r.setProperty('--sab', Math.min(Math.round(bottom), 34) + 'px');
+  }
+  if (window.google && google.script && google.script.url) {
+    try { google.script.url.getLocation(function (loc) { var p = (loc && loc.parameter) || {}; setInsets(Number(p.sat), Number(p.sab)); }); } catch (e) {}
+  }
+  if (window.top !== window) {
+    window.addEventListener('message', function (e) { var d = e.data; if (d && typeof d === 'object' && d.ktx === 'insets') setInsets(Number(d.top), Number(d.bottom)); });
+    var hello = function () { try { window.top.postMessage({ ktx: 'hello' }, '*'); } catch (e) {} };
+    hello(); setTimeout(hello, 800);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) hello(); });
+    document.addEventListener('focusout', function (e) { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { try { window.top.postMessage({ ktx: 'blur' }, '*'); } catch (er) {} } });
+  }
+
+  load().then(function () {
+    fillForm({});
+    $('s-date').value = S.state.today;
+    setInterval(tick, 30000);
+  }).catch(function () {});
+})();
+</script>
+</body>
+</html>
