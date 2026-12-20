@@ -13,7 +13,7 @@
  *   NTFY_TOKEN          (선택) ntfy 접근 토큰
  */
 
-var SHEET = { settings: '설정', stations: '역', trips: '여정', log: '알림로그', tago: '_역코드', bus: '버스', busLog: '버스기록' };
+var SHEET = { settings: '설정', stations: '역', trips: '여정', log: '알림로그', tago: '_역코드', bus: '버스', busLog: '버스기록', rideLog: '승차기록' };
 var CLAUDE_MODEL = 'claude-haiku-5-5';
 var KEY_NAMES = ['KAKAO_REST_KEY', 'GOOGLE_MAPS_KEY', 'DATA_GO_KR_KEY', 'ANTHROPIC_API_KEY', 'NTFY_TOPIC', 'NTFY_TOKEN'];
 
@@ -57,7 +57,7 @@ var BUS_COLS = [
   ['station', '역'], ['on', '사용'], ['src', '출처'], ['route', '노선'], ['routeId', '노선ID'], ['arsId', '정류장번호'],
   ['stationId', '정류장ID'], ['staOrder', '정류장순번'], ['stopName', '승차정류장'], ['alightName', '하차정류장'],
   ['alightOrder', '하차순번'], ['walkMin', '집→정류장(분)'], ['rideMin', '승차(분)'], ['afterMin', '하차→역(분)'],
-  ['safetyMin', '버스여유(분)'], ['dir', '방향'], ['info', '운행정보'], ['updated', '갱신']
+  ['safetyMin', '버스여유(분)'], ['dir', '방향'], ['info', '운행정보'], ['updated', '갱신'], ['nStops', '노선정류장수']
 ];
 
 /* ================= 웹앱 ================= */
@@ -127,10 +127,13 @@ function setup() {
   // v2에서 늘어난 열 이름까지 머리글을 항상 맞춤
   tr.getRange(1, 1, 1, TRIP_COLS.length).setValues([TRIP_COLS.map(function (c) { return c[1]; })]).setFontWeight('bold');
   var bu = ss.getSheetByName(SHEET.bus) || ss.insertSheet(SHEET.bus);
-  if (bu.getLastRow() === 0) {
-    bu.getRange('A:Z').setNumberFormat('@');
-    bu.getRange(1, 1, 1, BUS_COLS.length).setValues([BUS_COLS.map(function (c) { return c[1]; })]).setFontWeight('bold');
-    bu.setFrozenRows(1);
+  if (bu.getLastRow() === 0) { bu.getRange('A:Z').setNumberFormat('@'); bu.setFrozenRows(1); }
+  bu.getRange(1, 1, 1, BUS_COLS.length).setValues([BUS_COLS.map(function (c) { return c[1]; })]).setFontWeight('bold');
+  var rl = ss.getSheetByName(SHEET.rideLog) || ss.insertSheet(SHEET.rideLog);
+  if (rl.getLastRow() === 0) {
+    rl.getRange('A:I').setNumberFormat('@');
+    rl.getRange(1, 1, 1, 9).setValues([['날짜', '요일구분', '승차시각', '하차시각', '소요(분)', '노선', '정류장번호', '차량', '내 여정']]).setFontWeight('bold');
+    rl.setFrozenRows(1);
   }
   var bl = ss.getSheetByName(SHEET.busLog) || ss.insertSheet(SHEET.busLog);
   if (bl.getLastRow() === 0) {
@@ -440,7 +443,16 @@ function sendNtfy_(msg, opt) {
     method: 'post', contentType: 'application/json', payload: JSON.stringify(body),
     headers: headers, muteHttpExceptions: true
   });
-  if (res.getResponseCode() >= 300) throw new Error('ntfy ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 120));
+  if (res.getResponseCode() >= 300) {
+    var txt = res.getContentText(), code = '';
+    try { code = String(JSON.parse(txt).code || ''); } catch (e) { code = ''; }
+    // Apps Script는 구글 공용 IP로 나가서, 토큰 없이 보내면 다른 이용자와 하루 한도(ntfy.sh 250건)를 나눠 씀
+    if (!tok && /^429/.test(code)) {
+      throw new Error('ntfy ' + code + ': 구글 서버 공용 주소의 하루 전송 한도가 찼어요. ntfy.sh 무료 계정의 접근 토큰을 NTFY_TOKEN에 넣으면 내 계정 한도로 보냅니다.');
+    }
+    if (/^401|^403/.test(code)) throw new Error('ntfy ' + code + ': 토큰이 틀렸거나 이 주제에 쓸 권한이 없어요.');
+    throw new Error('ntfy ' + res.getResponseCode() + ' ' + txt.slice(0, 160));
+  }
   return true;
 }
 
@@ -638,7 +650,8 @@ function view_(t, s, stations, now) {
     mapLink: kakaoMapLink(home_(s), st),
     schedule: schedule,
     mode: t.mode || '',
-    bus: t.mode === 'bus' && t.busInfo ? safeJson_(t.busInfo) : null
+    bus: t.mode === 'bus' && t.busInfo ? safeJson_(t.busInfo) : null,
+    actual: sent.actual || null
   };
 }
 
@@ -830,7 +843,7 @@ function readBuses_() {
   return sh.getRange(2, 1, sh.getLastRow() - 1, BUS_COLS.length).getDisplayValues().map(function (r, i) {
     var b = { _row: i + 2 };
     BUS_COLS.forEach(function (c, j) { b[c[0]] = r[j]; });
-    ['walkMin', 'rideMin', 'afterMin', 'safetyMin', 'staOrder', 'alightOrder'].forEach(function (k) { b[k] = b[k] === '' ? null : +b[k]; });
+    ['walkMin', 'rideMin', 'afterMin', 'safetyMin', 'staOrder', 'alightOrder', 'nStops'].forEach(function (k) { b[k] = b[k] === '' ? null : +b[k]; });
     b.info = safeJson_(b.info) || null;
     return b;
   }).filter(function (b) { return b.station; });
@@ -856,7 +869,29 @@ function busView_(b) {
   return { station: b.station, on: b.on !== 'N', src: b.src, route: b.route, arsId: b.arsId, stopName: b.stopName,
            alightName: b.alightName, walkMin: b.walkMin, rideMin: b.rideMin, afterMin: b.afterMin, safetyMin: b.safetyMin,
            stops: b.alightOrder && b.staOrder ? b.alightOrder - b.staOrder : null, info: b.info, dir: b.dir, updated: b.updated,
-           learned: learnedAll_(b) };
+           learned: learnedAll_(b), nStops: b.nStops, rides: rideSummary_(b) };
+}
+
+/** 실측 승차 시간 요약 (설정 화면) */
+function rideSummary_(b) {
+  var all = rideSamples_(b, 90);
+  return { wk: learnRide(all, 'wk', ''), we: learnRide(all, 'sun', ''), recent: all.slice(-6).reverse(), count: all.length,
+           mine: all.filter(function (x) { return x.mine; }).slice(-5).reverse() };
+}
+
+function rideSamples_(b, days) {
+  var sh = ss_().getSheetByName(SHEET.rideLog);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var from = fmt(new Date(Date.now() - (days || 90) * 86400000), 'yyyy-MM-dd');
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 9).getDisplayValues()
+    .filter(function (r) { return r[0] >= from && r[5] === String(b.route) && r[6] === String(b.arsId); })
+    .map(function (r) { return { date: r[0], type: r[1], hm: r[2], off: r[3], min: +r[4], mine: r[8] }; });
+}
+
+/** 이 여정 시각에 쓸 승차 시간·여유 (실측 학습 반영) */
+function rideFor_(b, type, dep, bufferMin) {
+  var boardGuess = new Date(dep.getTime() - ((bufferMin || 0) + (b.rideMin || 30) + (b.afterMin || 0) + (b.safetyMin || 0)) * MIN_MS);
+  return effectiveRide(b, learnRide(rideSamples_(b, 90), type, fmt(boardGuess, 'HH:mm')));
 }
 
 /* ---------- 노선 찾기 ---------- */
@@ -897,7 +932,10 @@ function findGg_(arsId, routeName) {
     return {
       src: 'gg', route: String(r.routeName), routeId: String(r.routeId), region: String(r.regionName || ''),
       routeType: String(r.routeTypeName || ''), turnSeq: turnSeq, boardSeq: boardSeq,
+      nStops: sts.length,
+      // 순환 노선은 종점 뒤 다시 1번부터 돎 → 다음 바퀴 앞 정류장 3개도 하차 후보 (예: 200번 KTX광명역5번출구)
       stops: sts.map(function (y) { return { seq: +y.stationSeq, id: String(y.stationId), no: String(y.mobileNo || ''), name: String(y.stationName), lat: +y.y, lng: +y.x }; })
+        .concat(sts.slice(0, 3).map(function (y) { return { seq: sts.length + (+y.stationSeq), id: String(y.stationId), no: String(y.mobileNo || ''), name: String(y.stationName) + ' (다음 바퀴)', lat: +y.y, lng: +y.x, wrap: true }; }))
     };
   });
 }
@@ -924,14 +962,14 @@ function fetchRouteInfo_(b) {
 function apiBusSave(p) {
   var b = busProfile_(p.station) || {};
   if (p.routeId) {
-    ['src', 'route', 'routeId', 'stationId', 'staOrder', 'stopName', 'alightOrder', 'alightName'].forEach(function (k) { if (p[k] != null) b[k] = p[k]; });
+    ['src', 'route', 'routeId', 'stationId', 'staOrder', 'stopName', 'alightOrder', 'alightName', 'nStops'].forEach(function (k) { if (p[k] != null) b[k] = p[k]; });
     b.arsId = String(p.arsId || b.arsId || '');
     b.dir = p.turnSeq && +p.staOrder > +p.turnSeq ? 'down' : 'up';
   }
   b.station = normStation(p.station);
   ['walkMin', 'rideMin', 'afterMin', 'safetyMin'].forEach(function (k) { if (p[k] != null && p[k] !== '') b[k] = Math.max(0, Math.round(+p[k])); });
   if (b.walkMin == null) b.walkMin = 5;
-  if (b.rideMin == null) b.rideMin = b.alightOrder && b.staOrder ? (b.alightOrder - b.staOrder) * 2 : 30;
+  if (b.rideMin == null) b.rideMin = b.alightOrder && b.staOrder ? Math.round((b.alightOrder - b.staOrder) * 1.5) : 30;
   if (b.afterMin == null) b.afterMin = 5;
   if (b.safetyMin == null) b.safetyMin = 10;
   if (p.on != null) b.on = p.on ? 'Y' : 'N';
@@ -999,9 +1037,10 @@ function recalcBus_(t, s, st, b) {
   if (!b.info) { try { b.info = fetchRouteInfo_(b); writeBus_(b); } catch (e) { /* 저장된 값 없음 */ } }
   var day = (b.info && b.info[type]) || {};
   var learned = learnTimetable(busRecords_(b, 70), type, 2);
+  var er = rideFor_(b, type, dep, st.bufferMin);
   var plan = busPlan({
-    trainDepart: dep, stationBufferMin: st.bufferMin, walkToStopMin: b.walkMin, rideMin: b.rideMin, walkAfterMin: b.afterMin,
-    busSafetyMin: b.safetyMin, gapMin: day.maxGap || 20, learned: learned, roundMin: +s.round_min || 1
+    trainDepart: dep, stationBufferMin: st.bufferMin, walkToStopMin: b.walkMin, rideMin: er.ride, walkAfterMin: b.afterMin,
+    busSafetyMin: er.safety, gapMin: day.maxGap || 20, learned: learned, roundMin: +s.round_min || 1
   });
   t.provider = 'bus';
   t.travelMin = plan.travelMin;
@@ -1009,7 +1048,7 @@ function recalcBus_(t, s, st, b) {
   t.arriveBy = stamp(plan.arriveBy);
   t.leaveAt = stamp(plan.leaveAt);
   t.latestAt = stamp(plan.latestAt);
-  t.routeSummary = '도보 ' + b.walkMin + '분 → ' + b.route + '번(' + b.stopName + '→' + (b.alightName || '?') + ') 약 ' + b.rideMin + '분 → 도보 ' + b.afterMin + '분';
+  t.routeSummary = '도보 ' + b.walkMin + '분 → ' + b.route + '번(' + b.stopName + '→' + (b.alightName || '?') + ') 약 ' + er.ride + '분' + (er.src === 'learned' ? '(실측)' : '') + ' → 도보 ' + b.afterMin + '분';
   t.calcAt = stamp(new Date());
   var gapTxt = day.maxGap ? (day.minGap && day.minGap !== day.maxGap ? day.minGap + '~' + day.maxGap : day.maxGap) + '분' : '정보 없음';
   t.note = plan.warn || '';
@@ -1017,7 +1056,8 @@ function recalcBus_(t, s, st, b) {
     route: b.route, stop: b.stopName, arsId: b.arsId, alight: b.alightName, type: type, typeName: DAY_TYPE_NAMES[type],
     gap: gapTxt, first: day.first || '', last: day.last || '', from: b.info ? (b.dir === 'down' ? b.info.turn : b.info.start) : '',
     method: plan.method, boardFrom: fmt(plan.boardFrom, 'HH:mm'), boardBy: fmt(plan.boardBy, 'HH:mm'),
-    walk: b.walkMin, ride: b.rideMin, after: b.afterMin, learned: learned.map(function (x) { return x.hm; }),
+    walk: b.walkMin, ride: er.ride, rideSrc: er.src, rideN: er.n, rideScope: er.scope, safety: er.safety, after: b.afterMin,
+    learned: learned.map(function (x) { return x.hm; }),
     noWeekend: !!(b.info && b.info.noWeekend)
   });
   return t;
@@ -1052,8 +1092,9 @@ function apiBusLive(station, tripId) {
   if (tripId) {
     var t = readTrips_().filter(function (x) { return x.id === tripId; })[0];
     if (t && now >= parseStamp(t.leaveAt).getTime() - 2 * 3600 * 1000) {   // 출발 2시간 전부터만 판단
-      var pick = pickLiveBus({ now: now, buses: arr.buses, walkToStopMin: b.walkMin, rideMin: b.rideMin, walkAfterMin: b.afterMin,
-                               busSafetyMin: b.safetyMin, arriveBy: parseStamp(t.arriveBy).getTime() });
+      var dep0 = kst(t.date, t.time), er0 = rideFor_(b, dayTypeOf(t.date, holidays_(t.date)), dep0, (findStation_(getStations(), t.station) || {}).bufferMin);
+      var pick = pickLiveBus({ now: now, buses: arr.buses, walkToStopMin: b.walkMin, rideMin: er0.ride, walkAfterMin: b.afterMin,
+                               busSafetyMin: er0.safety, arriveBy: parseStamp(t.arriveBy).getTime() });
       out.status = pick.status;
       if (pick.status === 'go') { out.leaveHM = fmt(new Date(pick.leaveAt), 'HH:mm'); out.minutesToLeave = pick.minutesToLeave; out.busHM = fmt(new Date(pick.busAt), 'HH:mm'); }
     }
@@ -1065,9 +1106,9 @@ function apiBusLive(station, tripId) {
 function syncLiveTrigger_(s, now) {
   var lead = (+s.live_lead_min || 30) * MIN_MS;
   var need = readTrips_().some(function (t) {
-    if (t.status !== '예정' || t.mode !== 'bus' || !t.leaveAt) return false;
+    if (t.status === '취소' || t.mode !== 'bus' || !t.leaveAt) return false;
     var leave = parseStamp(t.leaveAt).getTime(), dep = kst(t.date, t.time).getTime();
-    return now.getTime() >= leave - lead - 6 * MIN_MS && now.getTime() < dep;
+    return now.getTime() >= leave - lead - 6 * MIN_MS && now.getTime() < dep + 15 * MIN_MS;
   });
   var has = ScriptApp.getProjectTriggers().filter(function (x) { return x.getHandlerFunction() === 'liveTick'; });
   if (need && !has.length) ScriptApp.newTrigger('liveTick').timeBased().everyMinutes(1).create();
@@ -1080,7 +1121,21 @@ function liveTick() {
   if (!lock.tryLock(20000)) return;
   try {
     var s = getSettings(), stations = getStations(), now = new Date(), lead = (+s.live_lead_min || 30) * MIN_MS;
-    readTrips_().forEach(function (t) {
+    var trips = readTrips_();
+    // 실제 승차 시간 학습: 출발 전후(열차 출발 15분 뒤까지) 버스 위치를 1분마다 따라감
+    var tracked = {};
+    trips.forEach(function (t) {
+      if (t.mode !== 'bus' || !t.leaveAt || t.status === '취소') return;
+      var pl = parseStamp(t.leaveAt).getTime(), dp = kst(t.date, t.time).getTime();
+      if (now.getTime() < pl - lead || now.getTime() >= dp + 15 * MIN_MS) return;
+      var bb = busProfile_(t.station);
+      if (bb && bb.on !== 'N' && bb.src === 'gg' && !tracked[bb.station]) {
+        tracked[bb.station] = 1;
+        try { trackBus_(bb, now); } catch (e) { log_(t.id, 'track', '', e.message); }
+      }
+    });
+    trips = readTrips_();
+    trips.forEach(function (t) {
       if (t.status !== '예정' || t.mode !== 'bus' || !t.leaveAt) return;
       var planLeave = parseStamp(t.leaveAt).getTime(), dep = kst(t.date, t.time).getTime();
       if (now.getTime() < planLeave - lead || now.getTime() >= dep) return;
@@ -1088,14 +1143,15 @@ function liveTick() {
       if (sent.go) return;                                   // 이미 '지금 나가세요'를 보냄
       var b = busProfile_(t.station);
       if (!b || b.on === 'N') return;
+      var er = rideFor_(b, dayTypeOf(t.date, holidays_(t.date)), new Date(dep), (findStation_(stations, t.station) || {}).bufferMin);
       var st = findStation_(stations, t.station);
       var arriveBy = parseStamp(t.arriveBy).getTime();
       var arr;
       try { arr = busArrivals_(b); } catch (e) { sent.liveErr = (sent.liveErr || 0) + 1; t.sent = JSON.stringify(sent); writeTrip_(t); return; }
-      recordArrivals_(b, arr.buses, now);
+      if (b.src !== 'gg') recordArrivals_(b, arr.buses, now);
       sent.live = sent.live || stamp(now);
-      var pick = pickLiveBus({ now: now.getTime(), buses: arr.buses, walkToStopMin: b.walkMin, rideMin: b.rideMin,
-                               walkAfterMin: b.afterMin, busSafetyMin: b.safetyMin, arriveBy: arriveBy });
+      var pick = pickLiveBus({ now: now.getTime(), buses: arr.buses, walkToStopMin: b.walkMin, rideMin: er.ride,
+                               walkAfterMin: b.afterMin, busSafetyMin: er.safety, arriveBy: arriveBy });
       var link = kakaoMapLink(home_(s), st);
       var base = { route: b.route, stop: b.stopName };
       if (pick.status === 'go') {
@@ -1103,10 +1159,11 @@ function liveTick() {
         if (pick.minutesToLeave <= 1) {
           var nxt = pick.others.filter(function (x) { return x.busAt > pick.busAt; })[0];
           var msg = buildMessage('live', t, { route: b.route, stop: b.stopName, busMin: Math.max(0, Math.round((pick.busAt - now.getTime()) / MIN_MS)),
-            stops: pick.bus.stops, arriveHM: fmt(new Date(pick.busAt + (b.rideMin + b.afterMin) * MIN_MS), 'HH:mm'),
+            stops: pick.bus.stops, arriveHM: fmt(new Date(pick.busAt + (er.ride + b.afterMin) * MIN_MS), 'HH:mm'),
             next: nxt ? fmt(new Date(nxt.busAt), 'HH:mm') + (nxt.ok ? '' : ' (열차엔 늦음)') : '' });
           safeSend_(t, s, msg, link, 'live');
           sent.go = stamp(now);
+          sent.goPlate = pick.bus.plate || '';             // 이 차를 따라가 실제 승차·하차 시각을 '내 여정'으로 기록
         } else if (!sent.livePlan || Math.abs(hm2min_(sent.livePlan) - hm2min_(leaveHM)) >= 3) {
           safeSend_(t, s, buildMessage('livePlan', t, Object.assign({ leaveHM: leaveHM, busHM: fmt(new Date(pick.busAt), 'HH:mm'), stops: pick.bus.stops }, base)), link, 'livePlan');
           sent.livePlan = leaveHM;
@@ -1137,8 +1194,8 @@ function safeSend_(t, s, msg, link, kind) {
 /* ---------- 도착 기록 (시간표 학습) ---------- */
 
 /** 곧 도착(6분 이내)하는 버스를 기록. 같은 차량을 20분 안에 다시 보면 더 가까운 예측으로 덮어씀 */
-function recordArrivals_(b, buses, now) {
-  var near = (buses || []).filter(function (x) { return x.sec <= 360; });
+function recordArrivals_(b, buses, now, passed) {
+  var near = (buses || []).filter(function (x) { return passed || x.sec <= 360; });
   if (!near.length) return;
   var sh = sheet_(SHEET.busLog);
   var last = sh.getLastRow();
@@ -1169,6 +1226,52 @@ function busLogTick_(s, now) {
   var date = fmt(now, 'yyyy-MM-dd'), type = dayTypeOf(date, holidays_(date));
   if (mode === 'weekend' && type === 'wk') return;
   readBuses_().filter(function (b) { return b.on !== 'N'; }).forEach(function (b) {
-    try { recordArrivals_(b, busArrivals_(b).buses, now); } catch (e) { /* 다음 회차에 다시 */ }
+    try {
+      var tracked = false;
+      if (b.src === 'gg') {                                  // 경기: 위치 한 번으로 정류장 통과 + 승차 시간까지
+        try { trackBus_(b, now); tracked = true; } catch (e1) { /* 위치 API 미신청 등 → 도착정보로 대신 */ }
+      }
+      if (!tracked) recordArrivals_(b, busArrivals_(b).buses, now);
+    } catch (e) { /* 다음 회차에 다시 */ }
   });
+}
+
+
+/* ---------- 버스 위치 따라가기 (실측 학습, v2.1) ---------- */
+
+var GG_LOC = 'https://apis.data.go.kr/6410000/buslocationservice/v2/';
+
+/**
+ * 노선의 모든 차량 위치를 받아 승차 정류장 통과(→ 버스기록)와 하차 정류장까지 걸린 시간(→ 승차기록)을 남긴다.
+ * 내 여정에서 '지금 나가세요'로 고른 차(goPlate)면 그 여정에 실제 승차·하차 시각과 열차까지 남은 분을 적는다.
+ */
+function trackBus_(b, now) {
+  var list = asList_(ggBody(ggFetch_(GG_LOC, 'getBusLocationListv2', { routeId: b.routeId })).busLocationList)
+    .map(function (x) { return { plate: String(x.plateNo || x.vehId || ''), seq: x.stationSeq }; });
+  var cache = CacheService.getScriptCache(), ck = 'trk_' + b.routeId + '_' + b.staOrder;
+  var state = safeJson_(cache.get(ck) || 'null');
+  var r = trackStep(state, list, now.getTime(), { boardSeq: +b.staOrder, alightSeq: +b.alightOrder || 0, n: +b.nStops || 0 });
+  cache.put(ck, JSON.stringify(r.state), 6 * 3600);
+  r.passes.forEach(function (x) { appendStopPass_(b, new Date(x.t), x.plate, now); });
+  if (!r.rides.length) return r;
+  var sh = sheet_(SHEET.rideLog), trips = readTrips_();
+  r.rides.forEach(function (x) {
+    var bt = new Date(x.boardT), at = new Date(x.alightT), date = fmt(bt, 'yyyy-MM-dd');
+    var mine = '';
+    trips.forEach(function (t) {
+      var sent = safeJson_(t.sent || '{}') || {};
+      if (t.mode !== 'bus' || t.date !== date || !sent.goPlate || sent.goPlate !== x.plate || sent.actual) return;
+      var dep = kst(t.date, t.time);
+      sent.actual = { board: fmt(bt, 'HH:mm'), alight: fmt(at, 'HH:mm'), ride: x.min,
+                      slack: Math.round((dep.getTime() - at.getTime()) / MIN_MS) - (+b.afterMin || 0) };   // 역 도착 뒤 열차까지 남은 분(도보 뺌)
+      t.sent = JSON.stringify(sent); writeTrip_(t); mine = t.id;
+    });
+    sh.appendRow([date, dayTypeOf(date, holidays_(date)), fmt(bt, 'HH:mm'), fmt(at, 'HH:mm'), String(x.min), String(b.route), String(b.arsId), x.plate, mine]);
+  });
+  return r;
+}
+
+/** 승차 정류장 통과 시각을 버스기록에 (같은 차 20분 안 중복은 덮어씀) */
+function appendStopPass_(b, at, plate, now) {
+  recordArrivals_(b, [{ sec: Math.round((at.getTime() - now.getTime()) / 1000), plate: plate }], now, true);
 }

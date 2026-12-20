@@ -665,6 +665,103 @@ function pickLiveBus(o) {
   return { status: 'none', others: list };
 }
 
+/* ================= 실제 이용 학습 (v2.1, 2026-12-20) ================= */
+/*
+ * 경기 버스 위치 API(노선의 모든 차량 위치)를 몇 분마다 받아, 차량별로 정류장 순번이 어떻게 바뀌는지 따라간다.
+ *  - 승차 정류장을 지난 시각 → 정류장 도착 기록(요일별 '자주 오는 시각')
+ *  - 같은 차가 하차 정류장을 지난 시각 → 실제 승차 시간(무정차 통과·도로 사정이 그대로 반영)
+ * 순환 노선(광명 200번처럼 종점 뒤 다시 1번)은 '바퀴'를 더해 진행 값(progress)으로 비교한다.
+ */
+
+/** 원래 순번 raw → 진행 값. last(이전 진행 값)보다 2정거장 이상 뒤로 가지 않도록 바퀴 수를 고름 */
+function busProgress(raw, last, n) {
+  raw = +raw;
+  if (last == null || !n) return raw;
+  var k = Math.max(0, Math.ceil((last - 2 - raw) / n));
+  return raw + k * n;
+}
+
+/**
+ * 두 위치 사이에서 기준 진행 값(target)을 지난 시각을 직선 보간
+ * a, b: 이전·현재 진행 값, ta, tb: 시각(ms)
+ */
+function crossTime(a, ta, b, tb, target) {
+  if (a == null || b == null || b <= a || !(a < target && b >= target)) return null;
+  return Math.round(ta + (tb - ta) * (target - a) / (b - a));
+}
+
+/**
+ * 위치 한 번 받을 때마다 호출. state는 캐시에 보관하는 JSON
+ *  state: {t, prog:{plate:진행값}, boards:{plate:{p:승차 진행값, t:승차 시각}}}
+ *  cur: [{plate, seq}], now(ms), o: {boardSeq, alightSeq(순환이면 n보다 클 수 있음), n(노선 정류장 수), maxGapMin}
+ * 반환: {state, passes:[{plate, t}](승차 정류장 통과), rides:[{plate, boardT, alightT, min}]}
+ */
+function trackStep(state, cur, now, o) {
+  state = state || { t: 0, prog: {}, boards: {} };
+  var fresh = state.t && now - state.t <= (o.maxGapMin || 15) * MIN_MS;
+  var prog = {}, passes = [], rides = [];
+  var span = (o.alightSeq || o.boardSeq) - o.boardSeq;
+  (cur || []).forEach(function (x) {
+    if (!x.plate || x.seq == null || x.seq === '') return;
+    var last = fresh ? state.prog[x.plate] : null;
+    var p = busProgress(+x.seq, last, o.n);
+    prog[x.plate] = p;
+    if (last == null) return;
+    // 승차 정류장(바퀴마다) 통과
+    for (var m = 0; m <= 3; m++) {
+      var target = o.boardSeq + m * (o.n || 0);
+      var tc = crossTime(last, state.t, p, now, target);
+      if (tc != null) { passes.push({ plate: x.plate, t: tc }); state.boards[x.plate] = { p: target, t: tc }; }
+      if (!o.n) break;
+    }
+    // 하차 정류장 통과 → 승차 시간 한 건
+    var bd = state.boards[x.plate];
+    if (bd && span > 0) {
+      var ta = crossTime(last, state.t, p, now, bd.p + span);
+      if (ta != null && ta > bd.t) { rides.push({ plate: x.plate, boardT: bd.t, alightT: ta, min: Math.round((ta - bd.t) / MIN_MS) }); delete state.boards[x.plate]; }
+    }
+  });
+  Object.keys(state.boards).forEach(function (k) { if (now - state.boards[k].t > 3 * 3600 * 1000) delete state.boards[k]; });
+  state.t = now; state.prog = prog;
+  return { state: state, passes: passes, rides: rides };
+}
+
+/**
+ * 실측 승차 시간: 같은 요일 묶음(평일 / 주말·공휴일)에서 그 시각 ±2시간 기록 우선, 3건 미만이면 범위를 넓힘
+ * samples: [{type, hm(승차 시각), min}] → {median, p90, n, scope} | null
+ */
+function learnRide(samples, type, hm, minN) {
+  minN = minN || 3;
+  var grp = function (t) { return t === 'wk' ? 'wk' : 'we'; };
+  var at = hm2min_(hm);
+  var ok = (samples || []).filter(function (x) { return +x.min > 0 && +x.min < 240; });
+  var tries = [
+    { scope: '같은 시간대', f: function (x) { return grp(x.type) === grp(type) && at != null && Math.abs(hm2min_(x.hm) - at) <= 120; } },
+    { scope: (type === 'wk' ? '평일' : '주말·공휴일') + ' 전체', f: function (x) { return grp(x.type) === grp(type); } },
+    { scope: '전체', f: function () { return true; } }
+  ];
+  for (var i = 0; i < tries.length; i++) {
+    var v = ok.filter(tries[i].f).map(function (x) { return +x.min; }).sort(function (a, b) { return a - b; });
+    if (v.length >= minN) {
+      var q = function (r) { return v[Math.min(v.length - 1, Math.max(0, Math.ceil(r * v.length) - 1))]; };
+      return { median: q(0.5), p90: q(0.9), n: v.length, scope: tries[i].scope };
+    }
+  }
+  return null;
+}
+
+/**
+ * 학습값을 반영한 승차 시간·버스 여유
+ *  - 승차: 실측 3건 이상이면 가운데 값
+ *  - 여유: 실측 5건 이상이면 (상위 10% − 가운데 값 + 2분), 최소 3분, 설정값보다 크게는 안 잡음
+ */
+function effectiveRide(profile, learned) {
+  var ride = +profile.rideMin || 30, safety = +profile.safetyMin || 0, src = 'set';
+  if (learned && learned.n >= 3) { ride = learned.median; src = 'learned'; }
+  if (learned && learned.n >= 5) safety = Math.min(safety, Math.max(3, learned.p90 - learned.median + 2));
+  return { ride: ride, safety: safety, src: src, n: learned ? learned.n : 0, scope: learned ? learned.scope : '' };
+}
+
 /* Node 테스트용 내보내기 (Apps Script에서는 무시됨) */
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
@@ -675,6 +772,7 @@ if (typeof module !== 'undefined' && module.exports) {
     tagoItems: tagoItems, parseTicketText: parseTicketText, normStation: normStation,
     dayTypeOf: dayTypeOf, normHM: normHM, ggBody: ggBody, seoulItems: seoulItems, parseGgRouteInfo: parseGgRouteInfo,
     parseSeoulRouteInfo: parseSeoulRouteInfo, parseGgArrival: parseGgArrival, parseSeoulArrival: parseSeoulArrival,
-    walkMin: walkMin, learnTimetable: learnTimetable, busPlan: busPlan, pickLiveBus: pickLiveBus
+    walkMin: walkMin, learnTimetable: learnTimetable, busPlan: busPlan, pickLiveBus: pickLiveBus,
+    busProgress: busProgress, crossTime: crossTime, trackStep: trackStep, learnRide: learnRide, effectiveRide: effectiveRide
   };
 }

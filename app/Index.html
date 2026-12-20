@@ -374,7 +374,7 @@
     ['DATA_GO_KR_KEY', '공공데이터포털 인증키', '열차 시간표 조회 (선택)'],
     ['ANTHROPIC_API_KEY', 'Claude API 키', '예매 문자·캡처 읽기 (선택)'],
     ['GOOGLE_MAPS_KEY', 'Google Routes API 키', '도착 시각 기준 경로 (선택)'],
-    ['NTFY_TOKEN', 'ntfy 토큰', '비공개 주제 사용 시 (선택)']
+    ['NTFY_TOKEN', 'ntfy 토큰', 'ntfy.sh 무료 계정 접근 토큰 (권장, 하루 한도 오류 방지)']
   ];
   var VIEW_KEY = '<?!= viewKey ?>';
   var S = { state: null, tab: 'home', mode: 'manual', open: {}, highlight: null, parsed: [], imgB64: null, imgMime: null,
@@ -440,6 +440,7 @@
     var h = '<div class="busbox"><div><span class="bn">' + esc(b.route) + '</span><b>' + esc(b.stop) + '</b> 승차' +
       (b.alight ? ' → ' + esc(b.alight) : '') + '</div>' +
       '<div class="row"><span>정류장 도착 목표</span><b>' + esc(b.boardFrom) + ' ~ ' + esc(b.boardBy) + '</b></div>' +
+      (b.ride ? '<div class="row"><span>승차 시간</span><span>' + esc(b.ride) + '분' + (b.rideSrc === 'learned' ? ' · <b>실측 ' + esc(b.rideN) + '건</b>(' + esc(b.rideScope) + ')' : ' · 설정값') + ' · 여유 ' + esc(b.safety) + '분</span></div>' : '') +
       '<div class="row"><span>' + esc(b.typeName) + ' 배차</span><span>' + esc(b.gap) + (b.first ? ' · 첫차 ' + esc(b.first) + ' 막차 ' + esc(b.last) : '') + '</span></div>' +
       '<div class="faint" style="margin-top:6px">' + (b.method === 'learned'
         ? '도착 기록으로 배운 ' + esc(b.typeName) + ' 시간표 기준 (' + esc(b.boardFrom) + ' 버스)'
@@ -542,13 +543,14 @@
     var h = '<div class="item' + (S.highlight === t.id ? ' hl' : '') + (past ? ' past' : '') + '" data-open="' + esc(t.id) + '">' +
       '<div class="top"><div><div class="sub">' + esc(t.dateLabel) + ' · ' + esc(dday(t.date)) + (past ? ' · ' + esc(t.status) : '') + '</div>' +
       '<div><b>' + esc((t.train ? t.train + ' ' : '') + t.station + '역 ' + t.time) + '</b>' + esc(t.dest ? ' → ' + t.dest : '') + '</div>' +
-      (t.bus ? '<div class="sub">🚌 ' + esc(t.bus.route) + '번 · ' + esc(t.bus.stop) + '</div>' : '') + '</div>' +
+      (t.bus ? '<div class="sub">🚌 ' + esc(t.bus.route) + '번 · ' + esc(t.bus.stop) + (t.actual ? ' · 실제 ' + esc(t.actual.board) + '→' + esc(t.actual.alight) : '') + '</div>' : '') + '</div>' +
       '<div style="text-align:right"><div class="sub">출발</div><div class="lv">' + esc(hm(t.leaveAt)) + '</div></div></div>';
     if (open) {
       h += '<div class="more"><dl class="kv">' +
         '<dt>소요</dt><dd>' + esc(t.travelMin) + '분 (' + esc(provName(t.provider)) + ')</dd>' +
         '<dt>역 도착 목표</dt><dd>' + esc(hm(t.arriveBy)) + '</dd>' +
         '<dt>마지노선</dt><dd>' + esc(hm(t.latestAt)) + '</dd>' +
+        (t.actual ? '<dt>실제 버스</dt><dd>' + esc(t.actual.board) + ' 승차 → ' + esc(t.actual.alight) + ' 하차 (' + esc(t.actual.ride) + '분) · 열차까지 ' + esc(t.actual.slack) + '분 남음</dd>' : '') +
         (t.memo ? '<dt>메모</dt><dd>' + esc(t.memo) + '</dd>' : '') +
         (t.routeSummary ? '<dt>경로</dt><dd>' + esc(t.routeSummary) + '</dd>' : '') +
         '</dl>' + (t.early && !past ? '<div class="warn">⚠ 첫차 전일 수 있어요. 택시·자가용도 고려하세요.</div>' : '') +
@@ -630,7 +632,8 @@
           '<div><label class="f">승차</label><input type="number" min="1" data-k="rideMin" value="' + esc(b.rideMin) + '"></div>' +
           '<div><label class="f">하차→역</label><input type="number" min="0" data-k="afterMin" value="' + esc(b.afterMin) + '"></div>' +
           '<div><label class="f">여유</label><input type="number" min="0" data-k="safetyMin" value="' + esc(b.safetyMin) + '"></div>' +
-        '</div><p class="faint" style="margin:4px 0 0">단위 분. 승차 시간은 정거장 수×2분으로 넣어 두었으니 한 번 타 보고 고쳐 주세요.</p>' +
+        '</div><p class="faint" style="margin:4px 0 0">단위 분. 실측이 3건 이상 쌓이면 승차 시간은 실측 중앙값을, 5건 이상이면 여유도 실측 편차에 맞춰 줄여 씁니다(입력값보다 늘리지는 않음).</p>' +
+        rideHtml(b.rides) +
         '<div class="daytabs">' + ['wk', 'sat', 'sun', 'hol'].map(function (k) { return '<button data-ttst="' + esc(b.station) + '" data-tt="' + k + '" class="' + (tt.type === k ? 'on' : '') + '">' + DAY_NAMES[k] + '</button>'; }).join('') + '</div>' +
         (day ? '<div class="row"><span>배차</span><b>' + esc(gapText(day)) + '</b></div><div class="row"><span>첫·막차</span><b>' + esc(day.first || '-') + '~' + esc(day.last || '-') + '</b></div><div class="faint">첫·막차는 ' + esc((b.dir === 'down' ? b.info.turn : b.info.start) || '기점') + ' 출발 기준</div>'
              : '<p class="faint">운행 정보를 아직 받지 못했어요 (공공데이터포털 활용신청 확인).</p>') +
@@ -643,6 +646,14 @@
         (S.live && !S.live.id && S.live.st === b.station ? '<div class="live">' + liveLines(S.live.data) + '</div>' : '') +
       '</div>';
     }).join('');
+  }
+  function rideHtml(r) {
+    if (!r) return '';
+    var g = function (x, nm) { return x ? nm + ' <b>' + esc(x.median) + '분</b> (' + esc(x.n) + '건, 늦을 때 ' + esc(x.p90) + '분)' : nm + ' 기록 없음'; };
+    return '<div class="faint" style="margin-top:8px">실제 승차 시간 (버스 위치로 측정, 최근 90일 ' + esc(r.count) + '건)</div>' +
+      '<div class="row"><span>' + g(r.wk, '평일') + '</span></div><div class="row"><span>' + g(r.we, '주말·휴일') + '</span></div>' +
+      (r.recent && r.recent.length ? '<div class="ttgrid">' + r.recent.map(function (x) { return '<span title="' + esc(x.date) + (x.mine ? ' · 내 여정' : '') + '">' + (x.mine ? '★' : '') + esc(x.hm) + ' ' + esc(x.min) + '분</span>'; }).join('') + '</div>'
+        : '<p class="faint" style="margin:4px 0 0">아직 없음. 기록 시간대에 버스가 승차→하차 정류장을 지나면 저절로 쌓여요.</p>');
   }
   function liveLines(live) {
     return live.buses.length ? live.buses.map(function (x) { return '<div>🚌 <b>' + esc(x.min) + '분</b> 뒤 (' + esc(x.at) + (x.stops != null ? ' · ' + esc(x.stops) + '정거장 전' : '') + ')</div>'; }).join('')
@@ -835,8 +846,8 @@
       var stx = S.state.stations.filter(function (x) { return x.name === S.find.station; })[0];
       var home = S.state.settings.home_lat ? { lat: +S.state.settings.home_lat, lng: +S.state.settings.home_lng } : null;
       run(api('apiBusSave', { station: S.find.station, src: c.src, route: c.route, routeId: c.routeId, arsId: cur.board.no || S.find.ars,
-        stationId: cur.board.id, staOrder: cur.board.seq, stopName: cur.board.name, turnSeq: c.turnSeq,
-        alightOrder: cur.alight.seq, alightName: cur.alight.name, walkMin: walkMinJs(home, cur.board), rideMin: (cur.alight.seq - cur.board.seq) * 2,
+        stationId: cur.board.id, staOrder: cur.board.seq, stopName: cur.board.name, turnSeq: c.turnSeq, nStops: c.nStops,
+        alightOrder: cur.alight.seq, alightName: cur.alight.name, walkMin: walkMinJs(home, cur.board), rideMin: Math.round((cur.alight.seq - cur.board.seq) * 1.5),
         afterMin: walkMinJs(stx, cur.alight), safetyMin: 10, on: true }), '선호 버스를 저장했어요').then(function (st) {
         S.find = null; renderFind(); applyState(st);
       }).catch(function () {});
